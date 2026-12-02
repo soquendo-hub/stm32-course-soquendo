@@ -1,0 +1,46 @@
+﻿Exámen - Taller V (2.0) 
+2do Semestre - 2026
+PROFESOR: PhD. Nerio Andres Montoya Giraldo
+namontoy@unal.edu.co
+
+
+Elementos básicos para tener en cuenta:
+El exámen consiste en solucionar una lista de tareas, muchas de las cuales ya han sido resueltas en temas anteriores. 
+Características de la solución del examen:
+* La solución debe ser planteada utilizando interrupciones y la DMA para los casos que se han estudiado en el curso (UART, ADC, Timers, etc). Tenga en cuenta que el manejo del I2C NO requiere el uso de interrupciones o DMA, aunque sería preferible.
+* Un Led de estado haciendo un Blink a 250ms, controlado de forma independiente por un TimerX.
+* El exámen incluye una sustentación oral, que será realizada la clase posterior a la entrega del equipo. La sustentación hace parte integral de la evaluación, y esta vez le será asignada un valor de 50 puntos (será el 50% del examen), lo cual significa que un proyecto funcionando correctamente no es el 100% de la evaluación. La sustentación es fundamental. Usted es responsable de cada cable que conecta a la board, y cada sentencia que escribe en el código presentado.
+* La fecha límite para la entrega de la solución (montar al repo el código) es el día lunes 7 de diciembre antes del mediodía. Las citas para la evaluación individual serán asignadas a partir del día lunes 7 de diciembre a las 8 am.
+* Para la calificación final, se otorgan un máximo de 100 puntos (que equivalen a 5.0 en la nota). Cada pregunta presenta el máximo puntaje otorgado.
+Preguntas a resolver:
+1. Led de estado, funcionando y visible, haciendo blinky a 250 ms. (0 puntos)
+2. Procesador funcionando a 100 MHz.
+   1. Activar el pin MCO1 (y dejar activo), para verificar que la señal interna del MCU: HSI, LSE y el PLL.
+   2. Utilizar los comandos del puerto serial (ver pregunta 3) para cambiar la configuración del MCO1, tanto su preescaler como la señal que es presentada por el MCO1, de forma que sea posible seleccionar entre las señales HSI, LSE y PLL, además de seleccionar los diferentes preescaler.
+(5 puntos)
+3. Comunicación UART trabajando con comandos (DMA, tarea #3), con por lo menos 10 comandos verificables (cada ítem indica el mínimo de comandos esperados):
+   1. Un comando help.
+   2. Dos comandos para el control del MCO1
+   3. Cuatro comandos para configurar y verificar el adecuado funcionamiento del RTC.
+   4. Dos comandos para trabajar con la adquisición de datos  del sensor asignado 
+   5. Dos comandos para modificar el funcionamiento del elemento de salida asignado.
+ (15 puntos)
+4. RTC de forma correcta y verificable, usando los comandos UART del punto 3.           (10 puntos)
+5. Para el estudiante que le corresponde trabajar con ADC: 
+Conversión ADC funcionando en 2 canales diferentes:
+   6. Conversión ADC configurada a 12 bits.
+   7. Velocidad de muestreo configurable por medio de los comandos UART, disparada de forma externa por un TimerX, utilizando las herramientas del módulo ADC y no la interrupción del TimerX (esto implica que se deben configurar los bits EXTEN y EXTSEL del registro ADC_CR2).
+   8. Los datos deben ser almacenados en arreglos de 512 datos cada uno (uno por cada señal), configurando adecuadamente el tipo de dato de cada arreglo.
+   9. Presentación de los datos capturados utilizando un comando UART.
+NOTA: El equipo será probado con un generador de señales, una señal generada en el rango de los 800Hz a 3000Hz, con valores de voltaje adecuados, de forma que la señal pueda ser verificada y evaluada con el MCU.
+(10 puntos)
+6. Para el estudiante que le corresponde trabajar con el acelerómetro: 
+   1. Muestreo a 1kHz utilizando la interrupción que genera el MPU-6050.
+   2. Los datos deben ser almacenados en arreglos de 512 datos cada uno (uno por cada eje), configurando adecuadamente el tipo de dato de cada arreglo.
+   3. Presentación de los datos capturados utilizando un comando UART.
+NOTA: El equipo será probado con un generador de señales conectado a un parlante, utilizando una señal en el rango de los 10Hz a 100Hz, con valores de voltaje adecuados, de forma que la señal pueda ser verificada y evaluada con el MCU + Accel.
+(10 puntos)
+7. Elemento de salida respondiendo adecuadamente a los comandos UART.                (10 puntos)
+8. Display, ya sea LCD u OLED, funcionando correctamente, mostrando la información del RTC, del elemento que debe ser controlado y del sensor asignado (todo no tiene que aparecer a la vez en una sola pantalla). (10 puntos)
+9. Sustentación (40 puntos)
+NOTA: Sí tiene alguna duda con la redacción, por favor escriba y pregunte, para que no invierta su valioso tiempo desarrollando algo que no es.

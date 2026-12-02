@@ -1,0 +1,84 @@
+1. LED de estado haciendo blinky a 250 ms
+    Comando:
+        blinky <valor>              Configurar blinky a <valor> ms 250 ms predeterminado
+2. Procesdor funcionando a 100MHz
+    2.a. MCO1 activo para verificar HSI, LSE y PLL
+    2.b. Comandos: 
+        MCO SOURCE STATUS           Consultar la configuración actual
+        MCO SOURCE HSI/LSE/PLL      Seleccionar HSI/LSE/PLL
+        MCO PRE <valor>             Configura el preescaler en <valor>        
+3. Comunicación UART:
+        help                        Muestra los comandos disponibles.
+        blinky <valor>              Configurar blinky a <valor> ms entre 50ms y 5000ms
+        RTC SET DATE DD/MM/AA       Configurar la fecha
+        RTC SET TIME HH:MM:SS       Configurar la hora
+        RTC GET DATE                Consultar la fecha
+        RTC GET TIME                Consultar la hora
+        ADC CAPTURE	                Inicia una adquisición de 512 muestras por canal
+        ADC SEND	                Envía los datos adquiridos por UART
+        ADC STATUS	                Muestra frecuencia de muestreo 
+        ADC RATE <valor>	        Configura frecuencia de muestreo entre 10 a 40 kHz, con 20 kHz por defecto
+        SERVO MANUAL ON/OFF         Controlar con joystick on/off
+        SERVO SET <valor>           Establecer ángulo del servo entre 0° y 180°
+        LCD VIEW RTC	            Muestra la fecha y hora del RTC. Es la vista predeterminada.
+        LCD VIEW JOYSTICK	        Muestra gráficamente la posición del joystick y sus valores X, Y y φ.
+        LCD VIEW SERVO	            Muestra la orientación del servomotor y el estado del control mediante joystick.
+
+4. RTC
+    Comandos:
+        RTC SET DATE DD/MM/AA       Configurar la fecha
+        RTC SET TIME HH:MM:SS       Configurar la hora
+        RTC GET DATE                Consultar la fecha
+        RTC GET TIME                Consultar la hora
+5. ADC para el joystick Conversión ADC funcionando en 2 canales diferentes (X y Y)
+    El equipo será probado con un generador de señales, una señal generada en el 
+    rango de los 800Hz a 3000Hz, con valores de voltaje adecuados,
+    de forma que la señal pueda ser verificada y evaluada con el MCU.
+
+    Comandos:
+        ADC CAPTURE	                Inicia una adquisición de 512 muestras por canal
+        ADC SEND	                Envía los datos adquiridos por UART
+        ADC STATUS	                Muestra frecuencia de muestreo 
+        ADC RATE <valor>	        Configura frecuencia de muestreo entre 10 a 40 kHz, con 20 kHz por defecto
+6. Servomotor
+    comandos:
+        SERVO MANUAL ON/OFF         Controlar con joystick on/off
+        SERVO SET <valor>           Establecer ángulo del servo entre 0° y 180°
+7. LCD (también quiero cambiar entre estas pantallas con el pulsador del joystick: usar Debounce con el timer del blinky)
+    1. Vista RTC
+        - Fecha.
+        - Hora.
+    2. Vista Joystick
+        - Un cuadro que represente el rango de movimiento.
+        - Un punto que indique la posición actual.
+        - Valor X entre 0 y 10.
+        - Valor Y entre 0 y 10.
+        - Ángulo φ entre 0° y 360°.
+    3. Vista Servo
+        - Una representación gráfica del brazo del servomotor.
+        - Ángulo actual del servo (θ).
+        - Indicador JOYSTICK: ON/OFF.
+    comandos:
+        LCD VIEW RTC	            Muestra la fecha y hora del RTC. Es la vista predeterminada.
+        LCD VIEW JOYSTICK	        Muestra gráficamente la posición del joystick y sus valores X, Y y φ.
+        LCD VIEW SERVO	            Muestra la orientación del servomotor y el estado del control mediante joystick.
+
+
+
+1. Arquitectura de Software y Transporte (de la guía UART + DMA)
+Estructura modular: Especifica que usarás un main.c fijo y módulos separados en Core/common/ (heartbeat.c, cmd_parser.c, commands.c, servo.c, lcd.c, etc.).
+
+UART con Ping-Pong + DMA: Define que la recepción usará DMA + línea IDLE con doble buffer (A y B) para evitar sobrescribir comandos mientras se procesan, desactivando la interrupción de mitad de transferencia (HT) y reiniciando la recepción en HAL_UART_ErrorCallback.
+
+Transmisión no bloqueante: Usa un buffer de llenado (tx_fill) y un buffer de DMA (tx_dma_buf) para que uart2_send_text() retorne de inmediato.
+
+Ensamblador de líneas: Aceptar terminaciones \r, \n y \r\n, con un límite máximo de línea (ej. 63 caracteres).
+
+Regla del Heartbeat: El LED de estado nunca se desactiva; si deja de parpadear indica falla de CPU (HardFault o Error_Handler), si sigue parpadeando pero no hay respuesta serial, el problema está en el UART.
+2. Ajustes a la Lista de Comandos UARTSintaxis de MCO1: Corrige MCO PRE 1 <valor> a MCO PRE <valor> (especificando los divisores válidos del hardware: 1, 2, 3, 4, 5).
+El registro RCC_CFGR (bits MCO1PRE) del STM32F411RE admite únicamente divisores de 1, 2, 3, 4 y 5 (en la HAL corresponden a RCC_MCODIV_1 hasta RCC_MCODIV_5). Ajusta tu comando UART para que solo acepte esos cinco valores enteros.
+   Formato para RTC: Define el formato exacto de entrada para el parser, por ejemplo: RTC SET DATE DD/MM/AA y RTC SET TIME HH:MM:SS.   Comando info (opcional de la guía): Agrega info para consultar el uptime (HAL_GetTick()) y el periodo actual del blinky en milisegundos.   Formato de ADC SEND: Especifica que enviará las 512 parejas de muestras en formato CSV (x,y\r\n) para poder graficarlas directamente en el Serial Plotter de CoolTerm o VS Code.   
+3. Especificaciones del ADC, Joystick y Generador de SeñalesConfiguración de pines: Canales X e Y en GPIO_MODE_ANALOG sin resistencias pull-up/pull-down (un pull-up interno de ~40 kΩ altera la lectura del potenciómetro de 10 kΩ). Alimentar el joystick estrictamente a 3.3 V.   Disparo y DMA: Configurar ADC1 en modo Scan (2 canales, 12 bits) disparado por el evento TRGO de un Timer (EXTEN/EXTSEL en ADC_CR2) y transferido por DMA2 (Stream 0, Canal 0) a dos arreglos uint16_t de 512 posiciones.   Protección para el generador de señales: Documenta las condiciones de prueba segura: señal senoidal de $800\text{ Hz}$ a $3000\text{ Hz}$ con offset DC de $1.65\text{ V}$, amplitud máxima de $2.4\text{ V}_{pp}$ (siempre dentro de $0\text{ V} - 3.3\text{ V}$), resistencia de $1\text{ k}\Omega$ en serie y GND compartido.   Zona muerta y botón del joystick: Definir una zona muerta (ej. $\pm 400$ cuentas alrededor de $2048$) para evitar vibración del servo cuando el joystick está en reposo. Configurar el pulsador (SW) en modo GPIO_MODE_IT_FALLING con GPIO_PULLUP y antirrebote por software/timer para cambiar las vistas de la LCD.  
+No basta con indicar el offset. Para evitar dañar los pines del ADC durante la prueba, aplica estas tres medidas de la guía:Configura un offset DC de $1.65\text{ V}$ y una amplitud máxima de $2.4\text{ V}_{pp}$ (la señal oscilará entre $0.45\text{ V}$ y $2.85\text{ V}$, siempre dentro de $0\text{ V} - 3.3\text{ V}$), verificándolo primero en el osciloscopio.Conecta una resistencia de $1\text{ k}\Omega$ en serie entre la salida del generador y el pin del ADC (PA0 o PA1). Esto limita la corriente hacia los diodos de protección internos del STM32 si ocurre algún pico accidental antes de ajustar el generador.Une la tierra (GND) del generador con el GND de la Nucleo.
+4. Manejo de Datos y Pantalla LCD (de las guías I2C / SPI / ADC)Aritmética entera / punto fijo: Especifica que no se usará %f en snprintf() (deshabilitado por defecto en newlib-nano); los voltajes se calcularán en milivoltios ((uint32_t)raw * 3300U / 4095U) y los ángulos $\theta$ y $\phi$ como enteros.   Bus de la LCD:Si usas I2C: Pines en modo open-drain sin pull-up interno, dirección desplazada (addr << 1) y verificación inicial con HAL_I2C_IsDeviceReady().  
+5. Mapa de Pines (Pinout) ConsolidadoAgrega una tabla al final de tu archivo para asegurar que no haya conflictos entre los pines de las distintas guías (por ejemplo, PA5 es LD2 en la guía UART, pero también es SPI1_SCK en la guía SPI):PeriféricoPines Sugeridos (NUCLEO-F411RE)NotasLED Estado (Blinky)PA5 (LD2) o PH1Si usas SPI1, mueve el LED a PH1 o PC13   MCO1PA8Pin fijo por hardware para salida de relojUSART2 (PC)PA2 (TX), PA3 (RX)Conectado al ST-LINK por defecto   ADC1 (Joystick / Gen)PA0 (IN0 - X), PA1 (IN1 - Y)Dejar headers accesibles para el generador   Botón Joystick (SW)PB5 (o libre con EXTI)Pull-up interno + antirrebote   Servomotor (PWM)PA6 (TIM3_CH1) o PB6Alimentar servo con $5\text{ V}$ externos y GND comúnPantalla (I2C1)PB8 (SCL), PB9 (SDA)Pines D15 y D14 del header Arduino    Ajustes al Mapa de Pines (I2C1 sin header Arduino y LED en PH1)LED de estado en PH1: Es una excelente opción (evita conflictos con otros periféricos y coincide con las guías de ADC e I2C). Asegúrate de habilitar el reloj del puerto H con __HAL_RCC_GPIOH_CLK_ENABLE() en tu módulo heartbeat.c.   LCD por I2C1: Aunque no uses los conectores Arduino, los pines del periférico en el microcontrolador siguen siendo PB8 (SCL) y PB9 (SDA) (disponibles directamente en los pines Morpho de la placa), configurados en modo open-drain sin pull-up interno.   
