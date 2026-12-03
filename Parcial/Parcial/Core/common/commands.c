@@ -368,7 +368,8 @@ static void cmd_lcd(const cmd_t *cmd, char *reply, size_t size)
 	}
 
 	if (!lcd_is_ready()) {
-		(void)snprintf(reply, size, "error: LCD not detected at I2C 0x3C/0x3D");
+		(void)snprintf(reply, size,
+					   "error: PCF8574 LCD not detected at I2C 0x20-0x27/0x38-0x3F");
 		return;
 	}
 

@@ -17,11 +17,14 @@
  *   3V3/GND         -> alimentación y referencia común del joystick.
  *   No permitir que PA0/PA1 reciban una tensión mayor que VDDA.
  *
- *   PB8  I2C1_SCL   -> SCL del Tiny RTC DS1307 y de la OLED 128x64.
- *   PB9  I2C1_SDA   <-> SDA del Tiny RTC DS1307 y de la OLED 128x64.
- *   3V3/GND         -> alimentación OLED y tierra común del bus I2C.
- *   El RTC (0x68) y la OLED (normalmente 0x3C; algunos usan 0x3D) comparten
- *   SCL/SDA en paralelo. El bus requiere pull-ups externos y 100 kHz.
+ *   PB8  I2C1_SCL   -> SCL del Tiny RTC DS1307 y del backpack PCF8574.
+ *   PB9  I2C1_SDA   <-> SDA del Tiny RTC DS1307 y del backpack PCF8574.
+ *   GND             -> tierra común de la Nucleo y de los módulos I2C.
+ *   La LCD 2004A usa un backpack PCF8574, normalmente en 0x20..0x27 o
+ *   0x38..0x3F. RTC y LCD comparten SCL/SDA en paralelo; bus a 100 kHz.
+ *   Verificar la tensión admitida por el módulo LCD/backpack. Si se alimenta
+ *   a 5 V, comprobar que sus pull-ups I2C no eleven SDA/SCL a 5 V; la Nucleo
+ *   requiere señales compatibles con 3.3 V o adaptación de nivel.
  *   El DS1307 original requiere VCC de 4.5 a 5.5 V; verificar el regulador del
  *   módulo. Sus pull-ups no deben elevar el bus a 5 V sin revisar compatibilidad;
  *   usar pull-ups a 3V3 o adaptación de nivel hacia la Nucleo.
