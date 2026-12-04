@@ -10,6 +10,9 @@
 3. Comunicación UART:
         help                        Muestra los comandos disponibles.
         blinky <valor>              Configurar blinky a <valor> ms entre 50ms y 5000ms
+        MCO status                  Consultar la configuración actual del MCO
+        MCO HSI/LSE/PLL             Seleccionar HSI/LSE/PLL
+        MCO PRE <valor>             Configura el preescaler en <valor>   
         RTC SET DATE DD/MM/AA       Configurar la fecha
         RTC SET TIME HH:MM:SS       Configurar la hora
         RTC GET DATE                Consultar la fecha

@@ -12,23 +12,25 @@
 #define ADC_DEFAULT_RATE_KHZ    20U
 #define ADC_MIN_RATE_KHZ        10U
 #define ADC_MAX_RATE_KHZ        40U
-#define ADC_POLL_TIMEOUT_MS     10U
+#define ADC_LIVE_TIMEOUT_MS     10U
 
 static ADC_HandleTypeDef hadc1;
 static DMA_HandleTypeDef hdma_adc1;
 static TIM_HandleTypeDef htim3;
 static uint16_t adc_dma_buf[ADC_DMA_WORDS];
+static uint16_t adc_live_dma_buf[ADC_CHANNEL_COUNT];
 static uint16_t adc_x[ADC_CAPTURE_SAMPLES];
 static uint16_t adc_y[ADC_CAPTURE_SAMPLES];
 static volatile bool adc_initialized = false;
 static volatile bool adc_capture_busy = false;
 static volatile bool adc_capture_data_ready = false;
 static volatile bool adc_capture_done = false;
+static volatile bool adc_live_read_active = false;
+static volatile bool adc_live_read_done = false;
 static volatile bool adc_csv_sending = false;
 static uint32_t adc_rate_khz = ADC_DEFAULT_RATE_KHZ;
 
 static bool adc_configure_scan(void);
-static bool adc_configure_software_scan(void);
 static bool adc_configure_tim3(uint32_t rate_khz);
 static bool adc_configure_channel(uint32_t channel, uint32_t rank);
 
@@ -65,7 +67,8 @@ bool adc_init(void)
 /* Inicia una captura finita de 512 pares X/Y (1024 halfwords intercalados). */
 bool adc_start_capture(void)
 {
-	if (!adc_initialized || adc_capture_busy || adc_csv_sending) {
+	if (!adc_initialized || adc_capture_busy || adc_live_read_active ||
+		adc_csv_sending) {
 		return false;
 	}
 
@@ -151,42 +154,38 @@ bool adc_get_sample(uint16_t index, uint16_t *x_value, uint16_t *y_value)
 	return true;
 }
 
-/*
- * Toma una lectura rápida X/Y para la vista joystick y el servo manual.
- * Reconfigura temporalmente el grupo regular a software y restaura después
- * la secuencia X/Y disparada por TIM3.
- */
+/* Toma un par X/Y por DMA con el mismo disparo TIM3 usado por ADC CAPTURE. */
 bool adc_read_xy_once(uint16_t *x_value, uint16_t *y_value)
 {
-	bool conversion_ok = false;
-	uint16_t sample_x = 0U;
-	uint16_t sample_y = 0U;
+	uint32_t start_ms;
 
 	if (!adc_initialized || adc_capture_busy ||
 		(x_value == NULL) || (y_value == NULL)) {
 		return false;
 	}
 
-	if (adc_configure_software_scan() &&
-		(HAL_ADC_Start(&hadc1) == HAL_OK) &&
-		(HAL_ADC_PollForConversion(&hadc1, ADC_POLL_TIMEOUT_MS) == HAL_OK)) {
-		sample_x = (uint16_t)HAL_ADC_GetValue(&hadc1);
-		if (HAL_ADC_PollForConversion(&hadc1, ADC_POLL_TIMEOUT_MS) == HAL_OK) {
-			sample_y = (uint16_t)HAL_ADC_GetValue(&hadc1);
-			conversion_ok = true;
-		}
-	}
-	(void)HAL_ADC_Stop(&hadc1);
-
-	if (!adc_configure_scan()) {
-		adc_initialized = false;
+	adc_live_read_done = false;
+	adc_live_read_active = true;
+	if (HAL_ADC_Start_DMA(&hadc1, (uint32_t *)adc_live_dma_buf,
+						  ADC_CHANNEL_COUNT) != HAL_OK) {
+		adc_live_read_active = false;
 		return false;
 	}
-	if (conversion_ok) {
-		*x_value = sample_x;
-		*y_value = sample_y;
+
+	start_ms = HAL_GetTick();
+	while (!adc_live_read_done &&
+		   ((HAL_GetTick() - start_ms) < ADC_LIVE_TIMEOUT_MS)) {
+		/* Esperar el par X/Y corto; DMA completa la lectura desde TIM3 TRGO. */
 	}
-	return conversion_ok;
+	if (!adc_live_read_done) {
+		adc_live_read_active = false;
+		(void)HAL_ADC_Stop_DMA(&hadc1);
+		return false;
+	}
+
+	*x_value = adc_live_dma_buf[0];
+	*y_value = adc_live_dma_buf[1];
+	return true;
 }
 
 /* Bloquea nuevas capturas mientras app_loop está transmitiendo el CSV. */
@@ -206,8 +205,13 @@ void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc)
 {
 	if (hadc->Instance == ADC1) {
 		(void)HAL_ADC_Stop_DMA(hadc);
-		adc_capture_busy = false;
-		adc_capture_data_ready = true;
+		if (adc_live_read_active) {
+			adc_live_read_active = false;
+			adc_live_read_done = true;
+		} else {
+			adc_capture_busy = false;
+			adc_capture_data_ready = true;
+		}
 	}
 }
 
@@ -264,6 +268,8 @@ static bool adc_configure_scan(void)
 	hadc1.Init.ExternalTrigConvEdge = ADC_EXTERNALTRIGCONVEDGE_RISING;
 	hadc1.Init.ExternalTrigConv = ADC_EXTERNALTRIGCONV_T3_TRGO;
 	hadc1.Init.EOCSelection = ADC_EOC_SEQ_CONV;
+	/* Las capturas finitas usan DMA; esta ruta se restaura después de leer X/Y. */
+	hadc1.Init.DMAContinuousRequests = ENABLE;
 	if (HAL_ADC_Init(&hadc1) != HAL_OK) {
 		return false;
 	}
@@ -278,20 +284,6 @@ static bool adc_configure_scan(void)
 }
 
 /* Configura temporalmente una secuencia X/Y iniciada por software. */
-static bool adc_configure_software_scan(void)
-{
-	hadc1.Init.ScanConvMode = ENABLE;
-	hadc1.Init.NbrOfConversion = ADC_CHANNEL_COUNT;
-	hadc1.Init.ExternalTrigConvEdge = ADC_EXTERNALTRIGCONVEDGE_NONE;
-	hadc1.Init.ExternalTrigConv = ADC_SOFTWARE_START;
-	hadc1.Init.EOCSelection = ADC_EOC_SINGLE_CONV;
-	if (HAL_ADC_Init(&hadc1) != HAL_OK) {
-		return false;
-	}
-	return adc_configure_channel(ADC_CHANNEL_0, 1U) &&
-		   adc_configure_channel(ADC_CHANNEL_1, 2U);
-}
-
 /* Ajusta PSC=0 y ARR según el rate; TIM3_UPDATE se convierte en TRGO. */
 static bool adc_configure_tim3(uint32_t rate_khz)
 {

@@ -57,9 +57,45 @@ void commands_execute(const cmd_t *cmd, char *reply, size_t reply_size)
     /* Cada case delega validaciones específicas al manejador correspondiente. */
     switch (cmd->id) {
     case CMD_HELP:
-        /* Mostrar comandos activos y comandos que se integrarán en etapas siguientes. */
+        /* Alinear cada sintaxis en una columna y terminar cada entrada con CRLF. */
         (void)snprintf(reply, reply_size,
-                       "help; blinky 50..5000; MCO SOURCE HSI/LSE/PLL; MCO PRE 1..5; RTC SET DATE DD/MM/AA; RTC SET TIME HH:MM:SS; RTC GET DATE/TIME; ADC CAPTURE/STATUS/SEND/RATE 10..40; SERVO SET 0..180/MANUAL ON/OFF; LCD VIEW RTC/JOYSTICK/SERVO");
+                       "Comandos disponibles:\r\n"
+                       "  %-26s %s\r\n"
+                       "  %-26s %s\r\n"
+                       "  %-26s %s\r\n"
+                       "  %-26s %s\r\n"
+                       "  %-26s %s\r\n"
+                       "  %-26s %s\r\n"
+                       "  %-26s %s\r\n"
+                       "  %-26s %s\r\n"
+                       "  %-26s %s\r\n"
+                       "  %-26s %s\r\n"
+                       "  %-26s %s\r\n"
+                       "  %-26s %s\r\n"
+                       "  %-26s %s\r\n"
+                       "  %-26s %s\r\n"
+                       "  %-26s %s\r\n"
+                       "  %-26s %s\r\n"
+                       "  %-26s %s\r\n"
+                       "  %-26s %s",
+                       "help", "Muestra los comandos disponibles.",
+                       "blinky <ms>", "Configura el intervalo entre 50 y 5000 ms.",
+                       "MCO SOURCE STATUS", "Consulta la fuente y el preescaler actuales.",
+                       "MCO SOURCE <HSI|LSE|PLL>", "Selecciona la fuente del MCO.",
+                       "MCO PRE <1..5>", "Configura el preescaler del MCO.",
+                       "RTC SET DATE DD/MM/AA", "Configura la fecha del RTC.",
+                       "RTC SET TIME HH:MM:SS", "Configura la hora del RTC.",
+                       "RTC GET DATE", "Consulta la fecha del RTC.",
+                       "RTC GET TIME", "Consulta la hora del RTC.",
+                       "ADC CAPTURE", "Inicia 512 muestras por cada canal.",
+                       "ADC SEND", "Envía por UART los datos adquiridos.",
+                       "ADC STATUS", "Muestra frecuencia y estado de la captura.",
+                       "ADC RATE <10..40>", "Configura el muestreo entre 10 y 40 kHz; predeterminado: 20 kHz.",
+                       "SERVO MANUAL ON|OFF", "Activa o desactiva el control con joystick.",
+                       "SERVO SET <0..180>", "Establece el ángulo del servo en grados.",
+                       "LCD VIEW RTC", "Muestra fecha y hora; es la vista predeterminada.",
+                       "LCD VIEW JOYSTICK", "Muestra X/Y (-10..10) y el punto del joystick.",
+                       "LCD VIEW SERVO", "Muestra ángulo del servo y modo de control.");
         break;
     case CMD_BLINKY:
         /* Cambiar el intervalo entre toggles del LED PH1. */

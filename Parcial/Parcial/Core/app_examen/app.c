@@ -17,7 +17,7 @@
 #include "lcd.h"
 
 #define RX_BLOCK_SIZE  32U      // cada bloque puede guardar 32 bytes
-#define TX_BUF_SIZE    256U     // espacio máximo para juntar texto 
+#define TX_BUF_SIZE    1536U    /* Cola para respuestas multilínea y comandos CSV. */
 #define LINE_MAX_LEN   63U      // máximo de caracteres del comando, sin contar el '\0'
 
 /* aquí se reconstruye una línea aunque llegue repartida en varios bloques DMA */
@@ -687,7 +687,7 @@ y luego vacía la línea para la siguiente. las líneas vacías se ignoran
 static void line_execute(void)
 {
     cmd_t cmd;                                  // aquí cmd_parse deja el nombre y sus argumentos
-    char reply[224];                            // espacio para la ayuda extendida y respuestas
+    static char reply[TX_BUF_SIZE];             // respuesta grande para el menú multilínea
 
     /* no ejecutar una línea que superó el máximo permitido */
     if (line_too_long) {

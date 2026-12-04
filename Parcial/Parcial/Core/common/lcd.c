@@ -1,7 +1,6 @@
 /* Controla una LCD 20x4 mediante el expansor I2C PCF8574.
  * Autor: Steven Arley Oquendo Rave
  */
-#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include "i2c.h"
@@ -14,6 +13,11 @@
 #define LCD_I2C_ALT_ADDRESS_FIRST   0x38U
 #define LCD_I2C_ALT_ADDRESS_LAST    0x3FU
 #define LCD_REFRESH_TIMEOUT         150U
+#define JOYSTICK_ADC_CENTER         2048
+#define JOYSTICK_ADC_DEADZONE       400
+#define LCD_GRAPH_POINT_CHAR        0U
+#define LCD_GRAPH_FIRST_COLUMN      13U
+#define LCD_GRAPH_WIDTH             7U
 
 /* Mapeo común del backpack: P0=RS, P1=RW, P2=E, P3=BL y P4..P7=D4..D7. */
 #define LCD_PIN_RS                  0x01U
@@ -29,6 +33,9 @@ static bool lcd_write_nibble(uint8_t nibble, bool register_select);
 static bool lcd_send_byte(uint8_t value, bool register_select);
 static bool lcd_send_command(uint8_t command);
 static bool lcd_write_line(uint8_t row, const char *text);
+static bool lcd_write_row_data(uint8_t row, const uint8_t data[LCD_COLUMNS]);
+static bool lcd_write_custom_char(uint8_t index, const uint8_t glyph[8]);
+static int8_t lcd_scale_joystick_axis(uint16_t adc_value);
 
 /* Busca el backpack en las direcciones usuales e inicializa la interfaz 4-bit. */
 bool lcd_init(void)
@@ -152,25 +159,59 @@ void lcd_render_rtc(const rtc_datetime_t *datetime)
 
 void lcd_render_joystick(uint16_t adc_x, uint16_t adc_y)
 {
-	char line[LCD_COLUMNS + 1U];
-	uint32_t x_percent = ((uint32_t)adc_x * 100U) / 4095U;
-	uint32_t y_percent = ((uint32_t)adc_y * 100U) / 4095U;
-	int angle_deg = (int)(atan2f((float)((int32_t)adc_y - 2048),
-								 (float)((int32_t)adc_x - 2048)) *
-								 (180.0f / 3.14159265f));
+	char values[LCD_ROWS][LCD_COLUMNS + 1U];
+	uint8_t screen[LCD_ROWS][LCD_COLUMNS];
+	uint8_t point_glyph[8] = { 0U };
+	int8_t x_value = lcd_scale_joystick_axis(adc_x);
+	int8_t y_value = lcd_scale_joystick_axis(adc_y);
+	uint8_t point_x = (uint8_t)(1U +
+		(((int32_t)x_value + 10) * 22) / 20);
+	uint8_t point_y = (uint8_t)(1U +
+		(((int32_t)10 - y_value) * 14) / 20);
+	uint8_t point_column = (uint8_t)(LCD_GRAPH_FIRST_COLUMN + 1U +
+		(point_x / 5U));
+	uint8_t point_row = (uint8_t)(1U + (point_y / 8U));
+	uint8_t local_x = (uint8_t)(point_x % 5U);
+	uint8_t local_y = (uint8_t)(point_y % 8U);
+	uint8_t dot_x = (local_x == 4U) ? 3U : local_x;
+	uint8_t dot_y = (local_y == 7U) ? 6U : local_y;
+	uint8_t row;
+	uint8_t column;
 
-	if (angle_deg < 0) {
-		angle_deg += 360;
+	(void)snprintf(values[0], sizeof values[0], "X:%+3d", (int)x_value);
+	(void)snprintf(values[1], sizeof values[1], "Y:%+3d", (int)y_value);
+	(void)snprintf(values[2], sizeof values[2], "Reposo: 0");
+	(void)snprintf(values[3], sizeof values[3], "Escala: +/-10");
+	memset(screen, ' ', sizeof screen);
+	for (row = 0U; row < LCD_ROWS; row++) {
+		memcpy(screen[row], values[row], strlen(values[row]));
 	}
-	(void)lcd_write_line(0U, "JOYSTICK");
-	(void)snprintf(line, sizeof line, "X: %4u (%3lu%%)",
-				   (unsigned int)adc_x, (unsigned long)x_percent);
-	(void)lcd_write_line(1U, line);
-	(void)snprintf(line, sizeof line, "Y: %4u (%3lu%%)",
-				   (unsigned int)adc_y, (unsigned long)y_percent);
-	(void)lcd_write_line(2U, line);
-	(void)snprintf(line, sizeof line, "Angulo: %3d grados", angle_deg);
-	(void)lcd_write_line(3U, line);
+
+	for (row = 0U; row < LCD_ROWS; row++) {
+		for (column = 0U; column < LCD_GRAPH_WIDTH; column++) {
+			uint8_t position = (uint8_t)(LCD_GRAPH_FIRST_COLUMN + column);
+			if ((column == 0U) || (column == LCD_GRAPH_WIDTH - 1U)) {
+				screen[row][position] = (row == 0U || row == LCD_ROWS - 1U) ?
+					'+' : '|';
+			} else {
+				screen[row][position] = (row == 0U || row == LCD_ROWS - 1U) ?
+					'-' : ' ';
+			}
+	}
+	}
+
+	/* El área de dibujo es casi cuadrada, a la derecha de los valores X/Y. */
+	screen[point_row][point_column] = LCD_GRAPH_POINT_CHAR;
+	point_glyph[dot_y] |= (uint8_t)(1U << (4U - dot_x));
+	point_glyph[dot_y + 1U] |= (uint8_t)(1U << (4U - dot_x));
+	point_glyph[dot_y] |= (uint8_t)(1U << (3U - dot_x));
+	point_glyph[dot_y + 1U] |= (uint8_t)(1U << (3U - dot_x));
+
+	if (lcd_write_custom_char(LCD_GRAPH_POINT_CHAR, point_glyph)) {
+		for (row = 0U; row < LCD_ROWS; row++) {
+			(void)lcd_write_row_data(row, screen[row]);
+		}
+	}
 }
 
 void lcd_render_servo(uint32_t angle_deg, bool manual_enabled)
@@ -231,21 +272,32 @@ static bool lcd_send_command(uint8_t command)
 
 static bool lcd_write_line(uint8_t row, const char *text)
 {
-	static const uint8_t row_address[LCD_ROWS] = { 0x00U, 0x40U, 0x14U, 0x54U };
-	uint8_t data_packet[LCD_COLUMNS * 4U];
+	uint8_t data[LCD_COLUMNS];
 	uint8_t column;
-	uint8_t packet_index = 0U;
-	uint8_t address;
 
 	if (!lcd_ready || (row >= LCD_ROWS) || (text == NULL)) {
 		return false;
 	}
-	address = (uint8_t)(0x80U | row_address[row]);
-	if (!lcd_send_command(address)) {
+	for (column = 0U; column < LCD_COLUMNS; column++) {
+		data[column] = (uint8_t)((*text != '\0') ? *text++ : ' ');
+	}
+	return lcd_write_row_data(row, data);
+}
+
+/* Escribe 20 códigos de carácter, incluidos los códigos CGRAM que valen cero. */
+static bool lcd_write_row_data(uint8_t row, const uint8_t data[LCD_COLUMNS])
+{
+	static const uint8_t row_address[LCD_ROWS] = { 0x00U, 0x40U, 0x14U, 0x54U };
+	uint8_t data_packet[LCD_COLUMNS * 4U];
+	uint8_t packet_index = 0U;
+	uint8_t column;
+
+	if (!lcd_ready || (row >= LCD_ROWS) || (data == NULL) ||
+		!lcd_send_command((uint8_t)(0x80U | row_address[row]))) {
 		return false;
 	}
 	for (column = 0U; column < LCD_COLUMNS; column++) {
-		uint8_t character = (uint8_t)((*text != '\0') ? *text++ : ' ');
+		uint8_t character = data[column];
 		uint8_t upper_nibble = (uint8_t)((character & 0xF0U) |
 										 LCD_PIN_RS | LCD_PIN_BACKLIGHT);
 		uint8_t lower_nibble = (uint8_t)((character << 4U) |
@@ -257,4 +309,50 @@ static bool lcd_write_line(uint8_t row, const char *text)
 	}
 	return HAL_I2C_Master_Transmit(&hi2c1, lcd_i2c_address, data_packet,
 								  packet_index, LCD_REFRESH_TIMEOUT) == HAL_OK;
+}
+
+/* Actualiza un carácter CGRAM usando una transacción en ráfaga. */
+static bool lcd_write_custom_char(uint8_t index, const uint8_t glyph[8])
+{
+	uint8_t data_packet[8U * 4U];
+	uint8_t packet_index = 0U;
+	uint8_t row;
+
+	if ((index > 7U) || (glyph == NULL) ||
+		!lcd_send_command((uint8_t)(0x40U | (index << 3U)))) {
+		return false;
+	}
+	for (row = 0U; row < 8U; row++) {
+		uint8_t value = (uint8_t)(glyph[row] & 0x1FU);
+		uint8_t upper_nibble = (uint8_t)((value & 0xF0U) |
+										 LCD_PIN_RS | LCD_PIN_BACKLIGHT);
+		uint8_t lower_nibble = (uint8_t)((value << 4U) |
+										 LCD_PIN_RS | LCD_PIN_BACKLIGHT);
+		data_packet[packet_index++] = (uint8_t)(upper_nibble | LCD_PIN_ENABLE);
+		data_packet[packet_index++] = upper_nibble;
+		data_packet[packet_index++] = (uint8_t)(lower_nibble | LCD_PIN_ENABLE);
+		data_packet[packet_index++] = lower_nibble;
+	}
+	return HAL_I2C_Master_Transmit(&hi2c1, lcd_i2c_address, data_packet,
+								  packet_index, LCD_REFRESH_TIMEOUT) == HAL_OK;
+}
+
+/* Centro ADC=2048; ±400 cuentas de zona muerta aseguran cero en reposo. */
+static int8_t lcd_scale_joystick_axis(uint16_t adc_value)
+{
+	int32_t offset = (int32_t)adc_value - JOYSTICK_ADC_CENTER;
+	int32_t magnitude;
+	int32_t range;
+
+	if (offset > JOYSTICK_ADC_DEADZONE) {
+		magnitude = offset - JOYSTICK_ADC_DEADZONE;
+		range = 2047 - JOYSTICK_ADC_DEADZONE;
+		return (int8_t)((magnitude * 10) / range);
+	}
+	if (offset < -JOYSTICK_ADC_DEADZONE) {
+		magnitude = -offset - JOYSTICK_ADC_DEADZONE;
+		range = 2048 - JOYSTICK_ADC_DEADZONE;
+		return (int8_t)(-((magnitude * 10) / range));
+	}
+	return 0;
 }
