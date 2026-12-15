@@ -14,7 +14,11 @@ typedef struct {
 static const cmd_entry_t cmd_table[] = {
     { "help",   CMD_HELP   },
     { "info",   CMD_INFO   },
-    { "blinky", CMD_BLINKY }
+    { "blinky", CMD_BLINKY },
+    { "tone",   CMD_TONE   },
+    { "synth",  CMD_SYNTH  },
+    { "drums",  CMD_DRUMS  },
+    { "inputs", CMD_INPUTS }
 };
 
 #define CMD_TABLE_LEN (sizeof cmd_table / sizeof cmd_table[0])

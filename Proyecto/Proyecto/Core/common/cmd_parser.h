@@ -12,6 +12,10 @@ typedef enum {
     CMD_HELP,       /* Muestra la lista de comandos disponibles */
     CMD_INFO,       /* Muestra relojes (SYSCLK/PCLK1), uptime y periodo de heartbeat */
     CMD_BLINKY,     /* Cambia el intervalo de parpadeo del LED heartbeat en PH1 */
+    CMD_TONE,       /* Genera un tono senoidal de prueba por I2S2 (0 = silencio) */
+    CMD_SYNTH,      /* Controla notas, ondas, filtro y envolvente del sintetizador */
+    CMD_DRUMS,      /* Controla pads, ritmos, BPM, volumen, pitch y kit de batería */
+    CMD_INPUTS,     /* Muestra estado en vivo de los 12 botones y 3 encoders HW */
     CMD_UNKNOWN     /* Comando no reconocido */
 } cmd_id_t;
 

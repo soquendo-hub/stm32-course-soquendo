@@ -46,6 +46,12 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_SOURCE_DIR}/Core/common/heartbeat.c
     ${CMAKE_SOURCE_DIR}/Core/common/cmd_parser.c
     ${CMAKE_SOURCE_DIR}/Core/common/commands.c
+    ${CMAKE_SOURCE_DIR}/Core/common/audio.c
+    ${CMAKE_SOURCE_DIR}/Core/common/synth.c
+    ${CMAKE_SOURCE_DIR}/Core/common/drums.c
+    ${CMAKE_SOURCE_DIR}/Core/common/controls.c
+    ${CMAKE_SOURCE_DIR}/Core/common/i2c.c
+    ${CMAKE_SOURCE_DIR}/Core/common/oled.c
 )
 
 # Include additional CMake files for flags, components, and files
@@ -69,6 +75,7 @@ target_sources(${PROJECT_NAME} PRIVATE
     ${CMAKE_SOURCE_DIR}/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_flash.c
     ${CMAKE_SOURCE_DIR}/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_pwr.c
     ${CMAKE_SOURCE_DIR}/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_uart.c
+    ${CMAKE_SOURCE_DIR}/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_i2c.c
     ${CMAKE_SOURCE_DIR}/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_i2s.c
     ${CMAKE_SOURCE_DIR}/Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_i2s_ex.c
 )

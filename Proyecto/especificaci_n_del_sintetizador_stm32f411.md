@@ -69,12 +69,12 @@ Todos configurados como `GPIO_Input` con **Pull-Up interno** (`GPIO_PULLUP`), co
 
 | Nota (Ejemplo) | Pin STM32 | Conector | Nota (Ejemplo) | Pin STM32 | Conector | 
 | :--- | :--- | :--- | :--- | :--- | :--- | 
-| **Botón 1 (C)** | `PA0` | `J3` | **Botón 7 (F#)** | `PC2` | `J1` | 
-| **Botón 2 (C#)** | `PA1` | `J3` | **Botón 8 (G)** | `PC3` | `J1` | 
-| **Botón 3 (D)** | `PA4` | `J3` | **Botón 9 (G#)** | `PC10` | `J1` | 
+| **Botón 1 (C)** | `PA0` | `J3` | **Botón 7 (F#)** | `PC3` | `J1` | 
+| **Botón 2 (C#)** | `PA1` | `J3` | **Botón 8 (G)** | `PC2` | `J1` | 
+| **Botón 3 (D)** | `PA4` | `J3` | **Botón 9 (G#)** | `PD2` | `J1` | 
 | **Botón 4 (D#)** | `PB0` | `J3` | **Botón 10 (A)** | `PC11` | `J1` | 
-| **Botón 5 (E)** | `PC0` | `J3` | **Botón 11 (A#)** | `PC12` | `J1` | 
-| **Botón 6 (F)** | `PC1` | `J3` | **Botón 12 (B)** | `PD2` | `J1` | 
+| **Botón 5 (E)** | `PC1` | `J3` | **Botón 11 (A#)** | `PC12` | `J1` | 
+| **Botón 6 (F)** | `PC0` | `J3` | **Botón 12 (B)** | `PC10` | `J1` | 
 
 ## 4. Configuraciones Clave en STM32CubeMX
 

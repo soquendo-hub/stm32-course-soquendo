@@ -1,93 +1,184 @@
-/* Core/common/heartbeat.c — LED de estado en PH1 controlado por TIM2 por interrupción
+/* Core/common/audio.c — salida de audio I2S2 (PB12/PB13/PB15) con DMA1_Stream4 circular ping-pong
  * Autor: Steven Arley Oquendo Rave
  *
- * Se usa TIM2 específicamente para dejar libres TIM1, TIM3 y TIM4 a los 3 encoders hardware.
+ * Etapa 2 (Paso 2.4): inicializa I2S2 + DMA circular y genera un tono senoidal de prueba
+ * mediante DDS (acumulador de fase de 32 bits + tabla sine_lut[256]).
  */
-#include "stm32f411xe.h"
+#include <math.h>
+#include <string.h>
 #include "stm32f4xx_hal.h"
-#include "heartbeat.h"
+#include "audio.h"
+#include "synth.h"
+#include "drums.h"
 #include "system.h"
 
-#define HB_TIM       TIM2
-#define HB_TICK_HZ   10000U      /* 10 kHz -> 1 tick = 0.1 ms (100 us) */
-#define HB_LED_PORT  GPIOH
-#define HB_LED_PIN   GPIO_PIN_1
+#define AUDIO_CHANNELS      2U                                   /* Estéreo: canal L y canal R */
+#define AUDIO_HALF_SAMPLES  (AUDIO_HALF_FRAMES * AUDIO_CHANNELS) /* 128 * 2 = 256 int16_t por mitad */
+#define AUDIO_BUF_SAMPLES   (AUDIO_HALF_SAMPLES * 2U)            /* 512 int16_t en total (A + B) */
+#define AUDIO_LUT_SIZE      256U                                 /* 1 periodo de seno (índice = phase >> 24) */
+#define AUDIO_TEST_AMP      6000.0f                              /* ~18 % de 32767: volumen seguro de prueba */
+#define AUDIO_TWO_PI        6.28318530718f                       /* 2*pi explícito (compatible con -Wpedantic) */
 
-static TIM_HandleTypeDef htim_hb;
-static volatile uint32_t hb_period_ms;
+/* Handles HAL static: viven en RAM durante todo el programa para que las ISR puedan usarlos */
+static I2S_HandleTypeDef hi2s2;
+static DMA_HandleTypeDef hdma_spi2_tx;
 
-/* TIM2 vive en APB1: si APB1 prescaler != /1 (aquí /2 -> 50 MHz), los timers APB1 reciben 2 x PCLK1 = 100 MHz */
-static uint32_t hb_timer_clock_hz(void)
+/* Buffer circular ping-pong: [0..255] = Mitad A, [256..511] = Mitad B */
+static int16_t audio_buf[AUDIO_BUF_SAMPLES];
+
+/* Tabla de 1 ciclo de seno precalculada al inicio + estado del oscilador DDS de prueba */
+static int16_t sine_lut[AUDIO_LUT_SIZE];
+static uint32_t test_phase = 0U;
+static volatile uint32_t test_phase_inc = 0U;
+
+/* Cuenta cuántas mitades de buffer ha despachado el DMA (~344/s a 44.1 kHz con 128 frames/mitad) */
+static volatile uint32_t audio_irq_count = 0U;
+
+/* Prototipos privados */
+static void audio_build_sine_lut(void);
+static void audio_fill_half(int16_t *dst, uint16_t frames);
+
+/*
+ * Configura I2S2 (SPI2) como Master Transmit a 44.1 kHz, 16 bits, estándar Philips, sin MCLK,
+ * limpia el buffer en ceros y arranca el DMA1_Stream4 en modo circular continuo.
+ */
+bool audio_init(void)
 {
-    uint32_t pclk1 = HAL_RCC_GetPCLK1Freq();
-    if ((RCC->CFGR & RCC_CFGR_PPRE1) == RCC_CFGR_PPRE1_DIV1) {
-        return pclk1;
+    hi2s2.Instance            = SPI2;
+    hi2s2.Init.Mode           = I2S_MODE_MASTER_TX;
+    hi2s2.Init.Standard       = I2S_STANDARD_PHILIPS;
+    hi2s2.Init.DataFormat     = I2S_DATAFORMAT_16B;
+    hi2s2.Init.MCLKOutput     = I2S_MCLKOUTPUT_DISABLE;          /* MAX98357A no usa MCLK */
+    hi2s2.Init.AudioFreq      = I2S_AUDIOFREQ_44K;               /* Usa PLLI2S (135.5 MHz -> 44.108 kHz) */
+    hi2s2.Init.CPOL           = I2S_CPOL_LOW;
+    hi2s2.Init.ClockSource    = I2S_CLOCK_PLL;                   /* Fuente de reloj: PLLI2S */
+    hi2s2.Init.FullDuplexMode = I2S_FULLDUPLEXMODE_DISABLE;      /* Solo transmisión hacia el DAC */
+
+    /* HAL_I2S_Init() invoca automáticamente HAL_I2S_MspInit() (relojes, PB12/PB13/PB15, DMA y NVIC) */
+    if (HAL_I2S_Init(&hi2s2) != HAL_OK) {
+        return false;
     }
-    return 2U * pclk1;
+
+    /* Precalcula la tabla de seno una sola vez antes de activar las interrupciones de audio */
+    audio_build_sine_lut();
+
+    /* Arranca con silencio para evitar clics o ruido basura al encender el amplificador */
+    memset(audio_buf, 0, sizeof audio_buf);
+
+    /* En formato 16 bits, Size es la cantidad de half-words (512 int16_t), NO bytes */
+    return HAL_I2S_Transmit_DMA(&hi2s2, (uint16_t *)audio_buf, AUDIO_BUF_SAMPLES) == HAL_OK;
 }
 
-/* Inicializa PH1 como salida push-pull y arranca TIM2 para conmutar el LED cada toggle_ms ms */
-void heartbeat_init(uint32_t toggle_ms)
+/* Fija la frecuencia del tono senoidal de prueba (0 Hz = silencio) usando phase_inc = freq * 2^32 / fs */
+void audio_set_test_tone(uint32_t freq_hz)
+{
+    if (freq_hz == 0U) {
+        test_phase_inc = 0U;
+        return;
+    }
+
+    test_phase_inc = (uint32_t)(((uint64_t)freq_hz << 32U) / AUDIO_SAMPLE_RATE_HZ);
+}
+
+uint32_t audio_get_irq_count(void)
+{
+    return audio_irq_count;
+}
+
+/* ---- Hook MSP, vector DMA y callbacks ping-pong de HAL ---- */
+
+/* Configura relojes, pines AF05, DMA1_Stream4 (Canal 0) y NVIC prioridad 1 para I2S2 */
+void HAL_I2S_MspInit(I2S_HandleTypeDef *hi2s)
 {
     GPIO_InitTypeDef gpio = {0};
 
-    /* 1. Habilitar relojes de GPIOH (PH1) y TIM2 (APB1) */
-    __HAL_RCC_GPIOH_CLK_ENABLE();
-    __HAL_RCC_TIM2_CLK_ENABLE();
+    if (hi2s->Instance != SPI2) {
+        return;
+    }
 
-    /* 2. Configurar PH1 como salida digital push-pull */
-    gpio.Pin   = HB_LED_PIN;
-    gpio.Mode  = GPIO_MODE_OUTPUT_PP;
-    gpio.Pull  = GPIO_NOPULL;
-    gpio.Speed = GPIO_SPEED_FREQ_LOW;
-    HAL_GPIO_Init(HB_LED_PORT, &gpio);
+    /* 1. Encender relojes de SPI2/I2S2 (APB1), GPIOB (PB12/PB13/PB15) y DMA1 */
+    __HAL_RCC_SPI2_CLK_ENABLE();
+    __HAL_RCC_GPIOB_CLK_ENABLE();
+    __HAL_RCC_DMA1_CLK_ENABLE();
 
-    /* 3. Configurar TIM2 a 10 kHz (PSC = 9999 a 100 MHz) y ARR para disparar cada toggle_ms */
-    hb_period_ms = toggle_ms;
-    htim_hb.Instance               = HB_TIM;
-    htim_hb.Init.Prescaler         = (hb_timer_clock_hz() / HB_TICK_HZ) - 1U;
-    htim_hb.Init.CounterMode       = TIM_COUNTERMODE_UP;
-    htim_hb.Init.Period            = (toggle_ms * (HB_TICK_HZ / 1000U)) - 1U;
-    htim_hb.Init.ClockDivision     = TIM_CLOCKDIVISION_DIV1;
-    htim_hb.Init.AutoReloadPreload = TIM_AUTORELOAD_PRELOAD_ENABLE;
-    if (HAL_TIM_Base_Init(&htim_hb) != HAL_OK) {
+    /* 2. PB12 = I2S2_WS (LRC), PB13 = I2S2_CK (BCLK), PB15 = I2S2_SD (DIN) en AF05 */
+    gpio.Pin       = GPIO_PIN_12 | GPIO_PIN_13 | GPIO_PIN_15;
+    gpio.Mode      = GPIO_MODE_AF_PP;
+    gpio.Pull      = GPIO_NOPULL;
+    gpio.Speed     = GPIO_SPEED_FREQ_HIGH;
+    gpio.Alternate = GPIO_AF5_SPI2;
+    HAL_GPIO_Init(GPIOB, &gpio);
+
+    /* 3. DMA1_Stream4 Canal 0: RAM (audio_buf) -> SPI2->DR en modo circular de 16 bits */
+    hdma_spi2_tx.Instance                 = DMA1_Stream4;
+    hdma_spi2_tx.Init.Channel             = DMA_CHANNEL_0;
+    hdma_spi2_tx.Init.Direction           = DMA_MEMORY_TO_PERIPH;
+    hdma_spi2_tx.Init.PeriphInc           = DMA_PINC_DISABLE;        /* Siempre escribe en SPI2->DR */
+    hdma_spi2_tx.Init.MemInc              = DMA_MINC_ENABLE;         /* Avanza por audio_buf[] */
+    hdma_spi2_tx.Init.PeriphDataAlignment = DMA_PDATAALIGN_HALFWORD; /* 16 bits por muestra */
+    hdma_spi2_tx.Init.MemDataAlignment    = DMA_MDATAALIGN_HALFWORD; /* 16 bits (int16_t) */
+    hdma_spi2_tx.Init.Mode                = DMA_CIRCULAR;            /* Al llegar a 511 vuelve solo a 0 */
+    hdma_spi2_tx.Init.Priority            = DMA_PRIORITY_VERY_HIGH;  /* Máxima prioridad en el bus DMA */
+    hdma_spi2_tx.Init.FIFOMode            = DMA_FIFOMODE_DISABLE;
+    if (HAL_DMA_Init(&hdma_spi2_tx) != HAL_OK) {
         Error_Handler();
     }
+    __HAL_LINKDMA(hi2s, hdmatx, hdma_spi2_tx);
 
-    /* 4. Prioridad 3 en NVIC (debajo de I2S DMA=1 y UART/DMA=2; arriba de I2C=4) */
-    HAL_NVIC_SetPriority(TIM2_IRQn, 3U, 0U);
-    HAL_NVIC_EnableIRQ(TIM2_IRQn);
-    if (HAL_TIM_Base_Start_IT(&htim_hb) != HAL_OK) {
-        Error_Handler();
+    /* 4. Prioridad 1 en NVIC (por encima de UART/DMA=2, TIM2=3 e I2C=4 para cero cortes de audio) */
+    HAL_NVIC_SetPriority(DMA1_Stream4_IRQn, 1U, 0U);
+    HAL_NVIC_EnableIRQ(DMA1_Stream4_IRQn);
+}
+
+/* Vector de interrupción de DMA1_Stream4 (SPI2_TX) */
+void DMA1_Stream4_IRQHandler(void)
+{
+    HAL_DMA_IRQHandler(&hdma_spi2_tx);
+}
+
+/* El DMA terminó de enviar la Mitad A y ya está leyendo la Mitad B -> rellenamos Mitad A */
+void HAL_I2S_TxHalfCpltCallback(I2S_HandleTypeDef *hi2s)
+{
+    if (hi2s->Instance == SPI2) {
+        audio_irq_count++;
+        audio_fill_half(&audio_buf[0], AUDIO_HALF_FRAMES);
     }
 }
 
-/* Cambia el intervalo de parpadeo en ejecución dentro del rango [HEARTBEAT_MIN_MS, HEARTBEAT_MAX_MS] */
-bool heartbeat_set_period(uint32_t toggle_ms)
+/* El DMA terminó de enviar la Mitad B y volvió solo a la Mitad A -> rellenamos Mitad B */
+void HAL_I2S_TxCpltCallback(I2S_HandleTypeDef *hi2s)
 {
-    if ((toggle_ms < HEARTBEAT_MIN_MS) || (toggle_ms > HEARTBEAT_MAX_MS)) {
-        return false;
+    if (hi2s->Instance == SPI2) {
+        audio_irq_count++;
+        audio_fill_half(&audio_buf[AUDIO_HALF_SAMPLES], AUDIO_HALF_FRAMES);
     }
-    hb_period_ms = toggle_ms;
-    __HAL_TIM_SET_AUTORELOAD(&htim_hb, (toggle_ms * (HB_TICK_HZ / 1000U)) - 1U);
-    return true;
 }
 
-uint32_t heartbeat_get_period(void)
+/* Precalcula 1 periodo de onda senoidal en sine_lut[256] usando sinf() al arrancar */
+static void audio_build_sine_lut(void)
 {
-    return hb_period_ms;
+    for (uint32_t i = 0U; i < AUDIO_LUT_SIZE; i++) {
+        float angle = (AUDIO_TWO_PI * (float)i) / (float)AUDIO_LUT_SIZE;
+        sine_lut[i] = (int16_t)(sinf(angle) * AUDIO_TEST_AMP);
+    }
 }
 
-/* Vector de interrupción de TIM2 */
-void TIM2_IRQHandler(void)
+/* Rellena 'frames' pares estéreo: usa el tono de prueba si está activo, o el motor synth */
+static void audio_fill_half(int16_t *dst, uint16_t frames)
 {
-    HAL_TIM_IRQHandler(&htim_hb);
-}
+    uint32_t inc = test_phase_inc;
 
-/* Callback HAL invocado al completar cada periodo del timer */
-void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
-{
-    if (htim->Instance == HB_TIM) {
-        HAL_GPIO_TogglePin(HB_LED_PORT, HB_LED_PIN);
+    if (inc == 0U) {
+        synth_render(dst, frames);
+        drums_mix_add(dst, frames);
+        return;
+    }
+
+    for (uint16_t i = 0U; i < frames; i++) {
+        int16_t sample = sine_lut[test_phase >> 24U];
+        test_phase += inc;
+
+        dst[2U * i]        = sample; /* Canal Izquierdo (L) */
+        dst[(2U * i) + 1U] = sample; /* Canal Derecho (R) */
     }
 }

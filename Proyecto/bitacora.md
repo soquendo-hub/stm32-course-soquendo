@@ -48,17 +48,18 @@ Archivo vivo para mantener el contexto, decisiones técnicas y registro paso a p
 ## 4. Hoja de Ruta y Progreso
 
 - [x] **Etapa 1 — Base limpia + Reloj 100 MHz:** Limpiar `Proyecto/Proyecto` (quitar código heredado de `Tarea3_Etapa5`), configurar `SYSCLK = 100 MHz` (`HSI 16 MHz → PLL`), migrar heartbeat de `TIM4` a `TIM2` (liberando `TIM4` para Encoder 2) y dejar funcionando consola UART DMA ping-pong (`help`, `info`, `blinky <ms>`). Compila limpio (`Proyecto.elf`, 0 warnings). *(Pendiente de flashear y probar con Nucleo por USB).*
-- [ ] **Etapa 2 — I2S2 + `PLLI2S` + DMA Circular Ping-Pong:** *(En progreso: 2.1 y 2.2 completados y compilando limpio)*
+- [x] **Etapa 2 — I2S2 + `PLLI2S` + DMA Circular Ping-Pong:** *(Completada y compilando limpio; lista para flashear y probar en hardware)*
   - [x] **Paso 2.1:** Drivers HAL `stm32f4xx_hal_rcc_ex.c`, `stm32f4xx_hal_i2s.c` y `stm32f4xx_hal_i2s_ex.c` copiados a `Drivers/STM32F4xx_HAL_Driver/Src/`, agregados en `CMakeLists.txt`, y `#define HAL_I2S_MODULE_ENABLED` habilitado en `Core/Inc/stm32f4xx_hal_conf.h`.
   - [x] **Paso 2.2:** `PLLI2S` configurado en `Core/common/system.c` (`PLLI2SM=16`, `PLLI2SN=271`, `PLLI2SR=2` → `135.5 MHz` para `44.1 kHz`). Compila con 0 errores y 0 advertencias.
-  - [ ] **Paso 2.3:** Crear módulo `Core/common/audio.h` y `Core/common/audio.c` (agregar `audio.c` a `CMakeLists.txt`): `HAL_I2S_MspInit` (`PB12`/`PB13`/`PB15` en `AF05`, `DMA1_Stream4` Canal 0 circular `HALFWORD` prioridad NVIC 1), `audio_init()` (`SPI2`, `I2S_MODE_MASTER_TX`, `I2S_STANDARD_PHILIPS`, `I2S_DATAFORMAT_16B`, `I2S_AUDIOFREQ_44K`, `MCLKOutput=DISABLE`, `FullDuplexMode=DISABLE`), `DMA1_Stream4_IRQHandler` y callbacks ping-pong `HAL_I2S_TxHalfCpltCallback` / `HAL_I2S_TxCpltCallback` sobre `int16_t audio_buf[512]`.
-  - [ ] **Paso 2.4:** Implementar generador senoidal de prueba con LUT de 256 muestras y acumulador de fase DDS de 32 bits (`audio_set_test_tone(freq_hz)`) + contador `audio_get_irq_count()` para verificar el DMA desde UART incluso sin parlante.
-  - [ ] **Paso 2.5:** Llamar `audio_init()` en `app_synth/app.c`, agregar comando `tone <hz>` en `cmd_parser`/`commands` y reportar `audio_get_irq_count()` en `info`. Probar en hardware.
-- [ ] **Etapa 3 — Motor `SYNTH`:** Implementar oscilador DDS polifónico (Sierra, Cuadrada, Triángulo, Seno), filtro pasabajos (Cutoff + Resonancia) y envolvente Attack/Release. Probar primero disparando notas y cambiando parámetros por comandos UART.
-- [ ] **Etapa 4 — Entradas físicas:** Lectura con *debounce* no bloqueante de los 12 botones cromáticos + configuración en modo *Encoder* hardware de `TIM3`, `TIM4`, `TIM1` y sus 3 pulsadores `SW`.
-- [ ] **Etapa 5 — Pantalla OLED SH1106 (`I2C1`):** Habilitar driver HAL de `I2C`, implementar driver SH1106 en `PB8`/`PB9` y refrescar la interfaz (~10–15 FPS) en `app_loop()` sin bloquear el audio.
-- [ ] **Etapa 6 — Integración final de la FSM `SYNTH`:** Conectar todos los módulos bajo una FSM limpia (`STATE_SYNTH_TIMBRE` ↔ `STATE_SYNTH_ENV`, preparada para extender con `STATE_DRUMS` y `STATE_SEQ`).
-- [ ] **Opcional (si alcanza el tiempo):** Implementar modo `DRUMS` y luego modo `SEQ`.
+  - [x] **Paso 2.3:** Módulo `Core/common/audio.h` y `Core/common/audio.c` creados y enlazados en `CMakeLists.txt` (`I2S2` + `DMA1_Stream4` circular `HALFWORD` prioridad NVIC 1 + callbacks ping-pong `HalfCplt`/`TxCplt`).
+  - [x] **Paso 2.4:** Generador senoidal DDS implementado en `Core/common/audio.c` (`sine_lut[256]`, `audio_build_sine_lut()`, `test_phase`, `test_phase_inc`, `audio_set_test_tone()`, `audio_fill_half()`).
+  - [x] **Paso 2.5:** `audio_init()` conectado en `Core/app_synth/app.c`, comando `tone <hz>` añadido en `cmd_parser`/`commands` y `audio_irq` reportado en `info`. `Proyecto.elf` compilado limpio (`RAM: 9400 B / 7.17 %`, `FLASH: 61028 B / 11.64 %`).
+- [x] **Etapa 3 — Motor `SYNTH`:** Módulo `Core/common/synth.h/.c` implementado con 6 voces polifónicas DDS (Sierra, Cuadrada, Triángulo, Seno), tabla MIDI precalculada, envolvente AR independiente por voz y filtro pasabajos resonante SVF (2x sobremuestreo, Cutoff 150..8000 Hz + Resonancia Low/Med/High). Conectado a `audio.c` y probado por comandos UART `synth`. Compila limpio (`RAM: 8.49 %`, `FLASH: 13.28 %`).
+- [x] **Etapa 4 — Entradas físicas:** Módulo `Core/common/controls.h/.c` implementado con escaneo no bloqueante cada 5 ms (debounce 15 ms) para los 12 botones cromáticos y 3 encoders hardware (`TIM3`, `TIM4`, `TIM1` en `TIM_ENCODERMODE_TI12` + filtro `ICFilter=0x0F` + pulsadores `SW`). Integrado con la FSM `APP_STATE_SYNTH_TIMBRE` ↔ `APP_STATE_SYNTH_ENV` en `app.c` y comando `inputs`. Compila limpio (`RAM: 8.74 %`, `FLASH: 14.25 %`).
+- [x] **Etapa 5 — Pantalla OLED SH1106 (`I2C1`):** Driver `Core/common/i2c.h/.c` (400 kHz, `PB8`/`PB9` AF4 Open-Drain, prioridad NVIC 4) y `Core/common/oled.h/.c` (SH1106 128×64, offset columna = 2, fuente 5×7 en Flash, autodetect `0x3C`/`0x3D`, refresco incremental 1 página/10 ms ≈ 12 FPS en `app_loop()`). Integrado en `app.c` e `info`. Compila limpio (`RAM: 9.60 %`, `FLASH: 16.71 %`).
+- [x] **Etapa 6 — Integración final de la FSM `SYNTH`:** Todos los módulos (`system`, `heartbeat`, `audio`, `synth`, `controls`, `i2c`, `oled`, `cmd_parser`, `commands`) integrados y verificados funcionando en hardware bajo la FSM `APP_STATE_SYNTH_TIMBRE` ↔ `APP_STATE_SYNTH_ENV`.
+- [x] **Fase 2 — Modo `DRUMS` (Caja de ritmos):** Módulo `Core/common/drums.h/.c` implementado con 8 pads sintetizados en tiempo real (Kick, Snare, CHH, OHH con *choke*, Tom1, Tom2, Clap multi-ráfaga, Crash), ruido blanco Xorshift32, 3 kits (`ELEC`, `ACOU`, `LOFI` 8-bit), 4 ritmos de 16 semicorcheas (`ROCK`, `HOUSE`, `FUNK`, `DEMBOW`), reloj de BPM exacto en muestras (`661500 / BPM`), mezcla simultánea `SYNTH + DRUMS` en `audio.c`, vista `oled_render_drums()`, estado `APP_STATE_DRUMS` en la FSM y comando UART `drums`. Compila limpio (`RAM: 10.72 %`, `FLASH: 18.25 %`).
+- [ ] **Opcional (si alcanza el tiempo):** Implementar modo `SEQ` (secuenciador de 8 patrones) y guía de repaso para sustentación.
 
 ---
 
@@ -84,7 +85,45 @@ Archivo vivo para mantener el contexto, decisiones técnicas y registro paso a p
     * Corregido en `Core/Inc/stm32f4xx_hal_conf.h`: `#define HAL_I2S_MODULE_ENABLED` habilitado (y `HAL_I2C_MODULE_ENABLED` comentado hasta Etapa 5).
     * Configurado `PLLI2S` en `Core/common/system.c` (`135.5 MHz` para 44.1 kHz).
     * Build verificado con **0 errores y 0 advertencias** (`RAM: 7680 B / 5.86 %`, `FLASH: 52356 B / 9.99 %`).
-* **Próximo paso exacto al retomar en casa (PC Casa):**
-  1. Hacer `git pull` en el PC de la casa.
-  2. Retomar en **Etapa 2 — Paso 2.3**: guiar a Steven para que escriba `Core/common/audio.h` y `Core/common/audio.c` (configuración `I2S2` + `DMA1_Stream4` circular ping-pong) y luego **Pasos 2.4 y 2.5** (`tone <hz>` + verificación en hardware).
-  3. (Opcional antes de 2.3) Si ya conecta la Nucleo en casa, puede flashear el `Proyecto.elf` actual y probar `info` y `blinky 100` en la terminal a 115200 8N1.
+### Sesión 2 — 2026-12-14
+* **Qué se hizo:**
+  * Se completaron y revisaron conceptualmente los pasos **2.3, 2.4 y 2.5** (cierre de **Etapa 2**):
+    * `Core/common/audio.h` y `audio.c`: motor `I2S2` + `DMA1_Stream4` circular ping-pong + generador senoidal DDS (`sine_lut[256]`, acumulador de fase de 32 bits).
+    * `Core/app_synth/app.c`: inicialización de `audio_init()` en `app_init()`.
+    * `Core/common/cmd_parser.h/.c` y `commands.c`: comando `tone <hz>` (0 = silencio, 20..20000 Hz) y lectura `audio_irq` en `info`.
+    * Compilado `build/Debug/Proyecto.elf` con 0 errores y 0 advertencias (`RAM: 7.17 %`, `FLASH: 11.64 %`).
+  * **Prueba en hardware EXITOSA:** `info` confirmó `SYSCLK=100 MHz` y `audio_irq ≈ 344.6 irq/s` (idéntico al teórico `44108/128`). Con el MAX98357A alimentado (`VIN`/`GND`) y `SD` conectado a `3.3V` (`LRC=PB12`, `BCLK=PB13`, `DIN=PB15`), `tone 440` suena limpio en el parlante.
+  * **Etapa 3 implementada y compilada (0 errores, 0 advertencias):**
+    * `Core/common/synth.h` y `synth.c`: 6 voces DDS (4 formas de onda: `SAW`, `SQR`, `TRI`, `SIN`), tabla `midi_phase_inc[128]`, envolvente AR por voz, filtro pasabajos SVF 2x sobremuestreado (`Cutoff` 150..8000 Hz, `Resonancia` Low/Med/High), secciones críticas en `note_on`/`note_off`.
+    * `Core/common/audio.c`: `audio_fill_half()` llama a `synth_render()` cuando `tone` está apagado.
+    * `Core/app_synth/app.c`: llama `synth_init()` antes de `audio_init()`.
+    * `Core/common/cmd_parser.h/.c` y `commands.c`: comando `synth` completo (`status`, `note`, `off`, `chord`, `stop`, `panic`, `wave`, `oct`, `cutoff`, `res`, `attack`, `release`).
+    * Compilado `build/Debug/Proyecto.elf` (`RAM: 11128 B / 8.49 %`, `FLASH: 69644 B / 13.28 %`).
+  * **Etapa 3 probada en hardware EXITOSA.**
+  * **Etapa 4 implementada y compilada (0 errores, 0 advertencias):**
+    * `Core/common/controls.h` y `controls.c`: 12 botones cromáticos (`PA0, PA1, PA4, PB0, PC0..PC3, PC10..PC12, PD2` con `GPIO_PULLUP`, debounce 15 ms cada 5 ms) + 3 encoders en modo Hardware Timer (`TIM3`=`PA6/PA7` SW `PB14`, `TIM4`=`PB6/PB7` SW `PB10`, `TIM1`=`PA8/PA9` SW `PA10`, `ICFilter=0x0F`, 4 cuentas por detent).
+    * `Core/app_synth/app.c`: mapa anti-notas pegadas (`key_midi_held[12]`) + FSM no bloqueante (`APP_STATE_SYNTH_TIMBRE` ↔ `APP_STATE_SYNTH_ENV`) con feedback por UART al girar o pulsar encoders.
+    * `Core/common/cmd_parser.h/.c` y `commands.c`: comando de diagnóstico `inputs`.
+    * Compilado `build/Debug/Proyecto.elf` (`RAM: 11456 B / 8.74 %`, `FLASH: 74732 B / 14.25 %`).
+  * **Mapeo de 12 botones ajustado al orden físico de `J3`/`J1`:** `PA0:C, PA1:C#, PA4:D, PB0:D#, PC1:E, PC0:F, PC3:F#, PC2:G, PD2:G#, PC11:A, PC12:A#, PC10:B` (actualizado en `controls.c` y `especificaci_n_del_sintetizador_stm32f411.md`).
+  * **Etapa 5 implementada y compilada (0 errores, 0 advertencias):**
+    * `Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_i2c.c` copiado y `HAL_I2C_MODULE_ENABLED` habilitado en `stm32f4xx_hal_conf.h`.
+    * `Core/common/i2c.h/.c`: `I2C1` en `PB8`/`PB9` (`AF04`, Open-Drain) a 400 kHz, prioridad NVIC 4.
+    * `Core/common/oled.h/.c`: driver SH1106 (offset `col=2`, framebuffer 1024 B, fuente 5×7 en Flash, autodetect `0x3C`/`0x3D`, refresco por página sin bloquear audio ni botones) + interfaz `[SYNTH] OCT:X P:1/2`, barras de Enc 2 / Enc 3, nota activa y voces.
+    * `Core/app_synth/app.c` y `commands.c`: refresco incremental `oled_refresh_update()` y reporte `oled=OK|OFF` en banner e `info`.
+    * Compilado `build/Debug/Proyecto.elf` (`RAM: 12584 B / 9.60 %`, `FLASH: 87620 B / 16.71 %`).
+  * **Prueba en hardware EXITOSA:** Botones cromáticos (12), encoders hardware y pantalla OLED SH1106 funcionando en conjunto con el motor `SYNTH` y el audio I2S sin cortes.
+  * **Modo `DRUMS` implementado y compilado (0 errores, 0 advertencias):**
+    * `Core/common/drums.h` y `drums.c`:
+      * **Síntesis en tiempo real (sin `.wav`):** Kick/Tom1/Tom2 (seno con *pitch envelope* exponencial + decaimiento exponencial); Snare (cuerpo tonal + ruido blanco Xorshift32 pasa-altos); CHH/OHH (ruido pasa-altos con *choke*: CHH apaga OHH); Clap (3 micro-ráfagas separadas ~12 ms + cola); Crash (ruido + 2 cuadradas metálicas con cola larga).
+      * **3 Kits (`ELEC`, `ACOU`, `LOFI`):** `ELEC` estilo 808; `ACOU` colas más secas/naturales; `LOFI` con *sample-and-hold* x4 + cuantización retro 8-bit.
+      * **4 Ritmos automáticos de 16 pasos (`ROCK`, `HOUSE`, `FUNK`, `DEMBOW`):** arreglos de 16 bytes (máscara de bits por instrumento) sincronizados al reloj de audio de 44.1 kHz (`samples_per_step = 661500 / BPM`, cero jitter).
+    * `Core/common/audio.c`: `audio_fill_half()` ejecuta `synth_render()` seguido de `drums_mix_add()` (suma con saturación a `±32767`), permitiendo dejar un ritmo de batería corriendo de fondo mientras se toca `SYNTH` en vivo.
+    * `Core/common/oled.h/.c`: añadida vista `oled_render_drums()` (`[DRUMS] BPM PLY/STP`, barra `VOL`, barra `PIT + KIT`, último pad, ritmo y paso `S01..S16`).
+    * `Core/app_synth/app.c`: FSM ampliada a 3 estados (`APP_STATE_SYNTH_TIMBRE`, `APP_STATE_SYNTH_ENV`, `APP_STATE_DRUMS`). Pulsador **Enc 1** cambia `SYNTH ↔ DRUMS` (liberando teclas sostenidas al salir de `SYNTH` para cero notas pegadas); en `DRUMS`: botones 1–8 disparan pads, botones 9–12 eligen y arrancan los 4 ritmos, Enc 1 gira BPM (60–180), Enc 2 gira Volumen y SW hace Play/Stop, Enc 3 gira Pitch (60–160 %) y SW cicla Kit.
+    * `Core/common/cmd_parser.h/.c` y `commands.c`: comando `drums` completo (`status`, `play`, `stop`, `pad`, `pat`, `bpm`, `vol`, `pitch`, `kit`).
+    * Compilado `build/Debug/Proyecto.elf` (`RAM: 14056 B / 10.72 %`, `FLASH: 95684 B / 18.25 %`).
+* **Próximo paso (a elegir según tiempo disponible):**
+  * Flashear y probar el modo `DRUMS` (y tocar `SYNTH` encima de un ritmo automático!).
+  * Cablear/probar el **Encoder 3** (`PA8`/`PA9`, `SW=PA10`, ya programado).
+  * Implementar **Modo `SEQ`** (secuenciador de 8 patrones) o armar la **guía de sustentación** final.
