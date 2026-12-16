@@ -101,11 +101,11 @@ Archivo vivo para mantener el contexto, decisiones técnicas y registro paso a p
     * Compilado `build/Debug/Proyecto.elf` (`RAM: 11128 B / 8.49 %`, `FLASH: 69644 B / 13.28 %`).
   * **Etapa 3 probada en hardware EXITOSA.**
   * **Etapa 4 implementada y compilada (0 errores, 0 advertencias):**
-    * `Core/common/controls.h` y `controls.c`: 12 botones cromáticos (`PA0, PA1, PA4, PB0, PC0..PC3, PC10..PC12, PD2` con `GPIO_PULLUP`, debounce 15 ms cada 5 ms) + 3 encoders en modo Hardware Timer (`TIM3`=`PA6/PA7` SW `PB14`, `TIM4`=`PB6/PB7` SW `PB10`, `TIM1`=`PA8/PA9` SW `PA10`, `ICFilter=0x0F`, 4 cuentas por detent).
+    * `Core/common/controls.h` y `controls.c`: 12 botones cromáticos (`PC10:C, PC12:C#, PC11:D, PD2:D#, PC2:E, PC3:F, PC0:F#, PC1:G, PB0:G#, PA4:A, PA1:A#, PA0:B` con `GPIO_PULLUP`, debounce 15 ms cada 5 ms) + 3 encoders en modo Hardware Timer (`TIM3`=`PA6/PA7` SW `PA12`, `TIM4`=`PB6/PB7` SW `PC13`, `TIM1`=`PA8/PA9` SW `PB5`, `ICFilter=0x0F`, 4 cuentas por detent).
     * `Core/app_synth/app.c`: mapa anti-notas pegadas (`key_midi_held[12]`) + FSM no bloqueante (`APP_STATE_SYNTH_TIMBRE` ↔ `APP_STATE_SYNTH_ENV`) con feedback por UART al girar o pulsar encoders.
     * `Core/common/cmd_parser.h/.c` y `commands.c`: comando de diagnóstico `inputs`.
     * Compilado `build/Debug/Proyecto.elf` (`RAM: 11456 B / 8.74 %`, `FLASH: 74732 B / 14.25 %`).
-  * **Mapeo de 12 botones ajustado al orden físico de `J3`/`J1`:** `PA0:C, PA1:C#, PA4:D, PB0:D#, PC1:E, PC0:F, PC3:F#, PC2:G, PD2:G#, PC11:A, PC12:A#, PC10:B` (actualizado en `controls.c` y `especificaci_n_del_sintetizador_stm32f411.md`).
+  * **Mapeo de 12 botones ajustado al orden físico izq→der de `J1`/`J3`:** `PC10:C, PC12:C#, PC11:D, PD2:D#, PC2:E, PC3:F, PC0:F#, PC1:G, PB0:G#, PA4:A, PA1:A#, PA0:B` (actualizado en `controls.c` y `especificaci_n_del_sintetizador_stm32f411.md`).
   * **Etapa 5 implementada y compilada (0 errores, 0 advertencias):**
     * `Drivers/STM32F4xx_HAL_Driver/Src/stm32f4xx_hal_i2c.c` copiado y `HAL_I2C_MODULE_ENABLED` habilitado en `stm32f4xx_hal_conf.h`.
     * `Core/common/i2c.h/.c`: `I2C1` en `PB8`/`PB9` (`AF04`, Open-Drain) a 400 kHz, prioridad NVIC 4.

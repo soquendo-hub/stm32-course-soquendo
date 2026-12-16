@@ -3,13 +3,13 @@
  *
  * MAPA DE PINES (especificaci_n_del_sintetizador_stm32f411.md):
  *   Teclado (12 botones activos en bajo, GPIO_PULLUP -> GND):
- *     0(C)=PA0, 1(C#)=PA1, 2(D)=PA4, 3(D#)=PB0, 4(E)=PC1, 5(F)=PC0,
- *     6(F#)=PC3, 7(G)=PC2, 8(G#)=PD2, 9(A)=PC11, 10(A#)=PC12, 11(B)=PC10
+ *     0(C)=PC10, 1(C#)=PC12, 2(D)=PC11, 3(D#)=PD2, 4(E)=PC2, 5(F)=PC3,
+ *     6(F#)=PC0, 7(G)=PC1, 8(G#)=PB0, 9(A)=PA4, 10(A#)=PA1, 11(B)=PA0
  *
  *   Encoders hardware (Encoder Mode TI1+TI2 con filtro digital interno ICFilter=0x0F):
- *     Enc 1: PA6 (TIM3_CH1), PA7 (TIM3_CH2), AF2 | SW = PB14
- *     Enc 2: PB6 (TIM4_CH1), PB7 (TIM4_CH2), AF2 | SW = PB10
- *     Enc 3: PA8 (TIM1_CH1), PA9 (TIM1_CH2), AF1 | SW = PA10
+ *     Enc 1: PA6 (TIM3_CH1), PA7 (TIM3_CH2), AF2 | SW = PA12
+ *     Enc 2: PB6 (TIM4_CH1), PB7 (TIM4_CH2), AF2 | SW = PC13
+ *     Enc 3: PA8 (TIM1_CH1), PA9 (TIM1_CH2), AF1 | SW = PB5
  */
 #include "stm32f4xx_hal.h"
 #include "controls.h"
@@ -40,25 +40,25 @@ typedef struct {
 
 /* Tabla fija de los 12 botones de la escala cromática (0=C .. 11=B) */
 static const gpio_pin_t key_pins[CONTROLS_KEY_COUNT] = {
-    { GPIOA, GPIO_PIN_0  }, /* 0:  C  */
-    { GPIOA, GPIO_PIN_1  }, /* 1:  C# */
-    { GPIOA, GPIO_PIN_4  }, /* 2:  D  */
-    { GPIOB, GPIO_PIN_0  }, /* 3:  D# */
-    { GPIOC, GPIO_PIN_1  }, /* 4:  E  */
-    { GPIOC, GPIO_PIN_0  }, /* 5:  F  */
-    { GPIOC, GPIO_PIN_3  }, /* 6:  F# */
-    { GPIOC, GPIO_PIN_2  }, /* 7:  G  */
-    { GPIOD, GPIO_PIN_2  }, /* 8:  G# */
-    { GPIOC, GPIO_PIN_11 }, /* 9:  A  */
-    { GPIOC, GPIO_PIN_12 }, /* 10: A# */
-    { GPIOC, GPIO_PIN_10 }  /* 11: B  */
+    { GPIOC, GPIO_PIN_10 }, /* 0:  C  */
+    { GPIOC, GPIO_PIN_12 }, /* 1:  C# */
+    { GPIOC, GPIO_PIN_11 }, /* 2:  D  */
+    { GPIOD, GPIO_PIN_2  }, /* 3:  D# */
+    { GPIOC, GPIO_PIN_2  }, /* 4:  E  */
+    { GPIOC, GPIO_PIN_3  }, /* 5:  F  */
+    { GPIOC, GPIO_PIN_0  }, /* 6:  F# */
+    { GPIOC, GPIO_PIN_1  }, /* 7:  G  */
+    { GPIOB, GPIO_PIN_0  }, /* 8:  G# */
+    { GPIOA, GPIO_PIN_4  }, /* 9:  A  */
+    { GPIOA, GPIO_PIN_1  }, /* 10: A# */
+    { GPIOA, GPIO_PIN_0  }  /* 11: B  */
 };
 
 /* Pulsadores SW de los 3 encoders (activos en bajo con pull-up interno) */
 static const gpio_pin_t enc_sw_pins[CONTROLS_ENC_COUNT] = {
-    { GPIOB, GPIO_PIN_14 }, /* Enc 1 SW */
-    { GPIOB, GPIO_PIN_10 }, /* Enc 2 SW */
-    { GPIOA, GPIO_PIN_10 }  /* Enc 3 SW */
+    { GPIOA, GPIO_PIN_12 }, /* Enc 1 SW */
+    { GPIOC, GPIO_PIN_13 }, /* Enc 2 SW (compartido con B1 de Nucleo, activo en bajo) */
+    { GPIOB, GPIO_PIN_5  }  /* Enc 3 SW */
 };
 
 static btn_state_t keys[CONTROLS_KEY_COUNT];

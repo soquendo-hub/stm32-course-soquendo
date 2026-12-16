@@ -12,9 +12,9 @@
 
 /* Índices lógicos de los 3 encoders */
 typedef enum {
-    ENC_1 = 0,   /* Global: Octava (TIM3: PA6/PA7, SW: PB14) */
-    ENC_2 = 1,   /* Parámetro izq: Onda / Attack + cambio de página (TIM4: PB6/PB7, SW: PB10) */
-    ENC_3 = 2    /* Parámetro der: Cutoff / Release + Resonancia (TIM1: PA8/PA9, SW: PA10) */
+    ENC_1 = 0,   /* Global: Octava/BPM (TIM3: PA6/PA7, SW: PA12) */
+    ENC_2 = 1,   /* Parámetro izq: Onda/Attack/Vol (TIM4: PB6/PB7, SW: PC13) */
+    ENC_3 = 2    /* Parámetro der: Cutoff/Release/Pitch (TIM1: PA8/PA9, SW: PB5) */
 } enc_id_t;
 
 /* Configura los 12 GPIO de teclado, los 3 pulsadores SW y los 3 Timers en Encoder Mode */

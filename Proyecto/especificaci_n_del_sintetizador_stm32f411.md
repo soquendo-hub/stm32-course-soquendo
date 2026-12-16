@@ -55,13 +55,13 @@
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | 
 | **Encoder 1** | Pin A (CLK) | `PA6` | `CN10` | `AF02` (`TIM3_CH1`) | Alternate Function | Pull-Up | 
 | **Encoder 1** | Pin B (DT) | `PA7` | `CN10` | `AF02` (`TIM3_CH2`) | Alternate Function | Pull-Up | 
-| **Encoder 1** | Pulsador (SW) | `PB14` | `CN10` | N/A | Input | Pull-Up | 
+| **Encoder 1** | Pulsador (SW) | `PA12` | `CN10` | N/A | Input | Pull-Up | 
 | **Encoder 2** | Pin A (CLK) | `PB6` | `CN10` | `AF02` (`TIM4_CH1`) | Alternate Function | Pull-Up | 
 | **Encoder 2** | Pin B (DT) | `PB7` | `J1` | `AF02` (`TIM4_CH2`) | Alternate Function | Pull-Up | 
-| **Encoder 2** | Pulsador (SW) | `PB10` | `CN10` | N/A | Input | Pull-Up | 
+| **Encoder 2** | Pulsador (SW) | `PC13` | `J1` | N/A | Input | Pull-Up | 
 | **Encoder 3** | Pin A (CLK) | `PA8` | `CN10` | `AF01` (`TIM1_CH1`) | Alternate Function | Pull-Up | 
 | **Encoder 3** | Pin B (DT) | `PA9` | `CN10` | `AF01` (`TIM1_CH2`) | Alternate Function | Pull-Up | 
-| **Encoder 3** | Pulsador (SW) | `PA10` | `CN10` | N/A | Input | Pull-Up | 
+| **Encoder 3** | Pulsador (SW) | `PB5` | `CN10` | N/A | Input | Pull-Up | 
 
 ### 3.3. Los 12 Botones de Notas
 
@@ -69,12 +69,12 @@ Todos configurados como `GPIO_Input` con **Pull-Up interno** (`GPIO_PULLUP`), co
 
 | Nota (Ejemplo) | Pin STM32 | Conector | Nota (Ejemplo) | Pin STM32 | Conector | 
 | :--- | :--- | :--- | :--- | :--- | :--- | 
-| **Botón 1 (C)** | `PA0` | `J3` | **Botón 7 (F#)** | `PC3` | `J1` | 
-| **Botón 2 (C#)** | `PA1` | `J3` | **Botón 8 (G)** | `PC2` | `J1` | 
-| **Botón 3 (D)** | `PA4` | `J3` | **Botón 9 (G#)** | `PD2` | `J1` | 
-| **Botón 4 (D#)** | `PB0` | `J3` | **Botón 10 (A)** | `PC11` | `J1` | 
-| **Botón 5 (E)** | `PC1` | `J3` | **Botón 11 (A#)** | `PC12` | `J1` | 
-| **Botón 6 (F)** | `PC0` | `J3` | **Botón 12 (B)** | `PC10` | `J1` | 
+| **Botón 1 (C)** | `PC10` | `J1` | **Botón 7 (F#)** | `PC0` | `J3` | 
+| **Botón 2 (C#)** | `PC12` | `J1` | **Botón 8 (G)** | `PC1` | `J3` | 
+| **Botón 3 (D)** | `PC11` | `J1` | **Botón 9 (G#)** | `PB0` | `J3` | 
+| **Botón 4 (D#)** | `PD2` | `J1` | **Botón 10 (A)** | `PA4` | `J3` | 
+| **Botón 5 (E)** | `PC2` | `J1` | **Botón 11 (A#)** | `PA1` | `J3` | 
+| **Botón 6 (F)** | `PC3` | `J1` | **Botón 12 (B)** | `PA0` | `J3` | 
 
 ## 4. Configuraciones Clave en STM32CubeMX
 
