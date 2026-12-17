@@ -105,7 +105,10 @@ Cuaderno vivo donde vamos registrando cada tema repasado, dudas resueltas y resp
 * **`I2S2 TX` + `DMA1_Stream4` (Canal 0) Circular Ping-Pong (`Core/common/audio.c`):**
   * `audio_buf[512]` (`int16_t`) = Mitad A `[0..255]` (128 frames) + Mitad B `[256..511]` (128 frames).
   * `I2S2` pide 1 *half-word* cada `11.3 µs` (`88 200/s`) desde `audio_buf[]` (`MemInc=ENABLE`) hacia `SPI2->DR` (`PeriphInc=DISABLE`). Al llegar a `511` el hardware vuelve solo a `0`.
-  * En `HAL_I2S_Transmit_DMA()`, `Size = 512` (cantidad de **half-words de 16 bits**, NO 1024 bytes). `memset` a ceros antes de arrancar evita chasquido inicial.
+  * En `HAL_I2S_Transmit_DMA(&hi2s2, (uint16_t *)audio_buf, 512)`:
+    * El registro **`NDTR`** del DMA NO cuenta bytes, sino **número de transferencias** del tamaño definido por `DataAlignment` (`HALFWORD` = 16 bits → `512` half-words = `1024 bytes` = 256 por mitad = 128 frames estéreo L+R por mitad). Pasar `1024` haría que el DMA leyera `2048 bytes` saliéndose del arreglo.
+    * Por dentro hace 4 cosas una sola vez al arrancar: (1) conecta los callbacks `HalfCplt`/`TxCplt`, (2) carga `M0AR=&audio_buf[0]`, `PAR=&SPI2->DR`, `NDTR=512` y activa `HTIE`/`TCIE`, (3) enciende `SPI_CR2_TXDMAEN` (pedido automático de DMA), (4) enciende `SPI_I2SCFGR_I2SE` (arrancan `BCLK` y `WS`). `NDTR` baja cada `11.3 µs`; en `256` salta `HT` (Mitad A) y en `0` se recarga solo a `512` y salta `TC` (Mitad B).
+    * `memset` a ceros antes de arrancar evita chasquido inicial.
   * Cada **2.90 ms** (`344.6 IRQ/s`): `HalfCplt` llena Mitad A mientras el DMA lee Mitad B; `TxCplt` llena Mitad B mientras el DMA lee Mitad A → **cero colisiones**.
   * **Prioridad NVIC `1` (máxima) + `DMA_PRIORITY_VERY_HIGH`:** preempta UART/TIM2/I2C para garantizar el plazo de 2.9 ms; superarlo causaría ***underrun*** (chasquidos/cortes audibles).
 
@@ -144,13 +147,16 @@ Cuaderno vivo donde vamos registrando cada tema repasado, dudas resueltas y resp
 * **Mezcla `SYNTH + DRUMS` (`drums_mix_add()` en `drums.c`):** lee `dst[2*n]`, suma la batería en **`int32_t`** (evita *wrap-around* de 16 bits), satura limpiamente en `[-32767, +32767]` y vuelve a escribir en L y R.
 
 ### 5. Filtro Pasabajos Resonante SVF (Chamberlin, 2× sobremuestreo)
-* 3 líneas que simulan un sistema **masa–resorte con fricción** sobre 2 estados (`svf_low` y `svf_band`), tomando `out = svf_low`:
-  * `svf_low += f * svf_band;` → posición (salida pasabajos).
-  * `high = mix - svf_low - (q * svf_band);` → aceleración (agudos sobrantes menos fricción).
-  * `svf_band += f * high;` → velocidad (pasabanda).
-* **`Cutoff` (`svf_f` = $2\sin(\pi \cdot f_c / (2 f_s))$, 150..8000 Hz):** qué tan rápido sigue el filtro (`f` pequeño = solo graves/opaco; `f` grande = brillante).
-* **`Resonance` (`svf_q` = $1/Q$, inverso = fricción):** `LOW = 1.00` (mucha fricción, plano), `MED = 0.45`, `HIGH = 0.22` (poca fricción → pico resonante marcado en el Cutoff).
-* **¿Por qué 2× sobremuestreo (se ejecutan 2 veces las 3 líneas por muestra, $f_{s,2\times} = 88.2\text{ kHz}$)?** Porque el SVF discreto se vuelve inestable cerca de $f_s / 6$ (~7.3 kHz) con resonancia alta; a 2× es **100 % estable hasta 8000 Hz** incluso en `HIGH`. Todo corre acelerado en la **FPU del Cortex-M4**.
+* Parte de la ecuación diferencial clásica del sistema **masa–resorte–amortiguador forzado**:
+  $$m\ddot{y} + b\dot{y} + ky = ku(t) \;\Longrightarrow\; \frac{\ddot{y}}{\omega_0^2} = u(t) - y - q\left(\frac{\dot{y}}{\omega_0}\right)$$
+  donde $\omega_0 = 2\pi f_c$ (**Cutoff**) y $q = 1/Q$ (**inverso de Resonancia**, amortiguamiento).
+* Correspondencia exacta con las variables de `synth.c`: $u(t) \leftrightarrow \text{mix}$, $y \leftrightarrow \text{svf\_low}$ (pasabajos), $\dot{y}/\omega_0 \leftrightarrow \text{svf\_band}$ (pasabanda), $\ddot{y}/\omega_0^2 \leftrightarrow \text{high}$ (pasa-altos):
+  * `svf_low += f * svf_band;` → integración de Euler de la posición ($\Delta y = (\omega_0 \Delta t)\,\text{svf\_band}$).
+  * `high = mix - svf_low - (q * svf_band);` → ecuación de Newton despejada.
+  * `svf_band += f * high;` → integración de Euler de la velocidad.
+* **`Cutoff` (`svf_f` = $2\sin(\pi f_c / f_{s,2\times}) \approx \omega_0 \Delta t$, 150..8000 Hz):** qué tan rápido responde el filtro (`f` pequeño = solo graves/opaco; `f` grande = brillante).
+* **`Resonance` (`svf_q` = $1/Q$, fricción):** `LOW = 1.00` (mucha fricción, plano), `MED = 0.45`, `HIGH = 0.22` (poca fricción → pico resonante en $f_c$).
+* **¿Por qué 2× sobremuestreo ($f_s = 44\,100\text{ Hz} \Rightarrow f_{s,2\times} = 88\,200\text{ Hz}$, 2 sub-pasos de $\Delta t/2$)?** Porque en Euler discreto, cuando $f \to 1$ la integración diverge (~7.3 kHz sin oversampling); a 2× el máximo en `8000 Hz` es solo `f ≈ 0.562` → **100 % estable** incluso en `HIGH`, acelerado en la **FPU del Cortex-M4**.
 
 ---
 
@@ -166,6 +172,20 @@ Cuaderno vivo donde vamos registrando cada tema repasado, dudas resueltas y resp
 
 ---
 
-## Etapa 6 — Modo `DRUMS`, FSM Completa y Concurrencia *(Pendiente de repasar)*
+## Etapa 6 — Modo `DRUMS`, FSM Completa y Concurrencia *(En repaso)*
 
-*(Se completará al repasar Etapa 6).*
+### Síntesis de batería en tiempo real (`Core/common/drums.c`)
+* **Sin archivos `.wav`:** 8 voces independientes (`voices[0..7]`) sintetizadas en vivo (< 2 KB Flash), permitiendo cambiar Pitch y Kits dinámicamente.
+* **Receta general de cada pad:** `muestra = (componente tonal × tone_amp) + (componente ruido × noise_amp)`, donde las amplitudes decaen exponencialmente en cada muestra (`amp *= decay`).
+  * `decay_from_ms(ms)` calcula una sola vez al golpear el pad $\text{decay} = e^{-4.605 / (ms \cdot 44.1)}$ (cae al 1 % / −40 dB en `ms` milisegundos).
+* **Componente tonal (DDS + *Pitch Envelope*):** usa `drum_sine_lut[phase >> 24]` con caída exponencial de frecuencia (`freq_hz = freq_end + (freq_hz - freq_end) * freq_decay`) simulando el estiramiento inicial del parche:
+  * **Kick (`165→46 Hz`, 260 ms)**, **Tom1 (`260→130 Hz`, 190 ms)**, **Tom2 (`185→92 Hz`, 220 ms)**.
+* **Componente ruido (Xorshift32 + Pasa-altos de 1.er orden):**
+  * `fast_noise()` genera ruido blanco `[-1, +1]` en 3 desplazamientos + 3 XOR (sin `rand()`).
+  * Filtro pasa-altos en 1 resta: `hp = raw - hp_prev` (señales lentas/graves se cancelan; cambios bruscos/agudos pasan).
+  * **CHH** (ruido 38 ms + *choke* que apaga `OHH`), **OHH** (ruido 260 ms), **Snare** (cuerpo tonal `220→135 Hz` + ruido 160 ms), **Clap** (3 micro-ráfagas separadas ~12 ms / 530 muestras + cola 175 ms), **Crash** (ruido 70 % + 2 ondas cuadradas disonantes `316 Hz`/`543 Hz` 30 %, cola 620 ms).
+* **Pitch y 3 Kits:** `Pitch` (`60..160 %`) escala frecuencias al disparar; `ELEC` = base 808; `ACOU` = colas `0.72×` más secas y caja con más cuerpo; `LOFI` = *sample-and-hold ×4* (~11 kHz) + cuantización de amplitud (~5 bits).
+* **4 Ritmos automáticos (`ROCK`, `HOUSE`, `FUNK`, `DEMBOW`):** `drum_patterns[4][16]` (16 semicorcheas, máscara de 8 bits por paso). Reloj exacto contando muestras a 44.1 kHz (`samples_per_step = 661500 / BPM`, cero *jitter*).
+* **Mezcla simultánea `SYNTH + DRUMS`:** `audio.c` llama `synth_render()` y luego `drums_mix_add()`, que suma sobre `dst[]` en `int32_t` saturando a `[-32767, +32767]`.
+
+*(FSM completa y concurrencia pendientes de repasar).*
