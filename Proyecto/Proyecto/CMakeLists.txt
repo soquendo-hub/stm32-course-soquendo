@@ -49,6 +49,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_SOURCE_DIR}/Core/common/audio.c
     ${CMAKE_SOURCE_DIR}/Core/common/synth.c
     ${CMAKE_SOURCE_DIR}/Core/common/drums.c
+    ${CMAKE_SOURCE_DIR}/Core/common/seq.c
     ${CMAKE_SOURCE_DIR}/Core/common/controls.c
     ${CMAKE_SOURCE_DIR}/Core/common/i2c.c
     ${CMAKE_SOURCE_DIR}/Core/common/oled.c

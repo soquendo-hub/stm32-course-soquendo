@@ -15,6 +15,7 @@ typedef enum {
     CMD_TONE,       /* Genera un tono senoidal de prueba por I2S2 (0 = silencio) */
     CMD_SYNTH,      /* Controla notas, ondas, filtro y envolvente del sintetizador */
     CMD_DRUMS,      /* Controla pads, ritmos, BPM, volumen, pitch y kit de batería */
+    CMD_SEQ,        /* Controla el secuenciador de 8 patrones x 16 pasos */
     CMD_INPUTS,     /* Muestra estado en vivo de los 12 botones y 3 encoders HW */
     CMD_UNKNOWN     /* Comando no reconocido */
 } cmd_id_t;

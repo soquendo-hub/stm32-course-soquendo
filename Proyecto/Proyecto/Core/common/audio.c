@@ -10,6 +10,7 @@
 #include "audio.h"
 #include "synth.h"
 #include "drums.h"
+#include "seq.h"
 #include "system.h"
 
 #define AUDIO_CHANNELS      2U                                   /* Estéreo: canal L y canal R */
@@ -169,6 +170,7 @@ static void audio_fill_half(int16_t *dst, uint16_t frames)
     uint32_t inc = test_phase_inc;
 
     if (inc == 0U) {
+        seq_process_block(frames);
         synth_render(dst, frames);
         drums_mix_add(dst, frames);
         return;

@@ -18,6 +18,7 @@ static const cmd_entry_t cmd_table[] = {
     { "tone",   CMD_TONE   },
     { "synth",  CMD_SYNTH  },
     { "drums",  CMD_DRUMS  },
+    { "seq",    CMD_SEQ    },
     { "inputs", CMD_INPUTS }
 };
 

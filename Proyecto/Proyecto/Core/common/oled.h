@@ -59,4 +59,10 @@ void oled_render_drums(uint16_t bpm, bool playing,
                        const char *kit_name, const char *pattern_name,
                        uint8_t step_idx, const char *last_pad);
 
+/* Dibuja la vista del modo SEQ con grilla visual de 16 pasos (cursores Play y Edit + REC) */
+void oled_render_seq(uint16_t bpm, bool playing, bool rec,
+                     uint8_t pat_idx, const char *pat_name,
+                     uint8_t edit_step, uint8_t play_step,
+                     uint16_t step_mask, const char *edit_note_str);
+
 #endif /* OLED_H */

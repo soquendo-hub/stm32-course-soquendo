@@ -15,6 +15,7 @@
 #include "audio.h"
 #include "synth.h"
 #include "drums.h"
+#include "seq.h"
 #include "controls.h"
 #include "i2c.h"
 #include "oled.h"
@@ -62,6 +63,7 @@ typedef enum {
     APP_STATE_SYNTH_TIMBRE = 0, /* SYNTH P1: Enc2 = Onda, Enc3 = Cutoff, SW3 = Resonancia */
     APP_STATE_SYNTH_ENV,        /* SYNTH P2: Enc2 = Attack, Enc3 = Release */
     APP_STATE_DRUMS,            /* DRUMS: Enc1 = BPM, Enc2 = Vol/Play, Enc3 = Pitch/Kit */
+    APP_STATE_SEQ,              /* SEQ: Enc1 = BPM, Enc2 = Patrón/Play, Enc3 = Paso/REC */
     APP_STATE_COUNT
 } app_state_t;
 
@@ -101,6 +103,8 @@ static void        adjust_bpm(int16_t delta);
 static void        adjust_drum_volume(int16_t delta);
 static void        adjust_drum_pitch(int16_t delta);
 static void        cycle_drum_kit(void);
+static void        adjust_seq_pattern(int16_t delta);
+static void        adjust_seq_step(int16_t delta);
 static void        oled_refresh_update(void);
 
 void app_init(void)
@@ -109,9 +113,10 @@ void app_init(void)
         key_midi_held[i] = KEY_NOT_HELD;
     }
 
-    /* 1. Inicializar motores de síntesis y batería ANTES de arrancar el DMA de audio */
+    /* 1. Inicializar motores de síntesis, batería y secuenciador ANTES de arrancar el DMA de audio */
     synth_init();
     drums_init();
+    seq_init();
 
     /* 2. Inicializar entradas físicas (12 botones + 3 encoders HW en TIM3/TIM4/TIM1) */
     if (!controls_init()) {
@@ -131,7 +136,7 @@ void app_init(void)
 
     /* 5. Arrancar consola UART2 DMA ping-pong */
     uart2_init();
-    uart2_send_text("\r\nSintetizador STM32F411 listo (SYNTH + DRUMS + Botones + Encoders + OLED ");
+    uart2_send_text("\r\nSintetizador STM32F411 listo (SYNTH + DRUMS + SEQ + OLED ");
     uart2_send_text(oled_is_ready() ? "OK).\r\n" : "ausente).\r\n");
     uart2_send_text("Escribe 'help', 'info', 'inputs' o toca los botones.\r\n> ");
     uart2_start_rx();
@@ -222,6 +227,43 @@ static void keys_update(void)
                     (void)snprintf(msg, sizeof msg, "\r\n[DRUMS] Ritmo %u: %s (PLAY)\r\n> ",
                                    (unsigned int)(pat + 1U), drums_pattern_name(pat));
                     uart2_send_text(msg);
+                }
+            }
+        }
+        return;
+    }
+
+    if (app_current_state == APP_STATE_SEQ) {
+        for (uint8_t k = 0U; k < CONTROLS_KEY_COUNT; k++) {
+            if (controls_take_key_pressed(k)) {
+                uint8_t midi = (uint8_t)(((synth_get_octave() + 1U) * 12U) + k);
+                audio_set_test_tone(0U);
+                key_midi_held[k] = midi;
+                synth_note_on(midi);
+
+                if (seq_is_rec()) {
+                    uint8_t edited_step = seq_get_edit_step();
+                    bool recorded = seq_record_midi_at_edit(midi);
+                    char note_str[8];
+                    seq_format_note(midi, note_str, sizeof note_str);
+                    if (recorded) {
+                        (void)snprintf(msg, sizeof msg, "\r\n[SEQ REC] P%u S%02u = %s (-> S%02u)\r\n> ",
+                                       (unsigned int)(seq_get_pattern() + 1U),
+                                       (unsigned int)(edited_step + 1U),
+                                       note_str,
+                                       (unsigned int)(seq_get_edit_step() + 1U));
+                    } else {
+                        (void)snprintf(msg, sizeof msg, "\r\n[SEQ REC] P%u S%02u borrado (---)\r\n> ",
+                                       (unsigned int)(seq_get_pattern() + 1U),
+                                       (unsigned int)(edited_step + 1U));
+                    }
+                    uart2_send_text(msg);
+                }
+            }
+            if (controls_take_key_released(k)) {
+                if (key_midi_held[k] != KEY_NOT_HELD) {
+                    synth_note_off(key_midi_held[k]);
+                    key_midi_held[k] = KEY_NOT_HELD;
                 }
             }
         }
@@ -365,7 +407,7 @@ static void app_fsm_step(void)
         }
 
         if (event == APP_EVENT_ENC1_SW) {
-            app_current_state = APP_STATE_SYNTH_TIMBRE;
+            app_current_state = APP_STATE_SEQ;
             app_state_entry = true;
         } else if (event == APP_EVENT_ENC2_SW) {
             audio_set_test_tone(0U);
@@ -382,6 +424,51 @@ static void app_fsm_step(void)
             adjust_drum_volume(pending_enc_delta);
         } else if (event == APP_EVENT_ENC3_TURN) {
             adjust_drum_pitch(pending_enc_delta);
+        }
+        break;
+
+    case APP_STATE_SEQ:
+        if (app_state_entry) {
+            app_state_entry = false;
+            char note_str[8];
+            seq_format_note(seq_get_step_note(seq_get_pattern(), seq_get_edit_step()),
+                            note_str, sizeof note_str);
+            (void)snprintf(msg, sizeof msg,
+                           "\r\n[SEQ] P%u/8 (%s) BPM:%u %s REC:%s S%02u=%s\r\n> ",
+                           (unsigned int)(seq_get_pattern() + 1U),
+                           seq_pattern_name(seq_get_pattern()),
+                           (unsigned int)drums_get_bpm(),
+                           seq_is_playing() ? "PLAY" : "STOP",
+                           seq_is_rec() ? "ON" : "OFF",
+                           (unsigned int)(seq_get_edit_step() + 1U),
+                           note_str);
+            uart2_send_text(msg);
+        }
+
+        if (event == APP_EVENT_ENC1_SW) {
+            release_all_held_keys();
+            app_current_state = APP_STATE_SYNTH_TIMBRE;
+            app_state_entry = true;
+        } else if (event == APP_EVENT_ENC2_SW) {
+            audio_set_test_tone(0U);
+            seq_toggle_play();
+            (void)snprintf(msg, sizeof msg, "\r\n[SEQ] %s (P%u %s @ %u BPM)\r\n> ",
+                           seq_is_playing() ? "PLAY" : "STOP",
+                           (unsigned int)(seq_get_pattern() + 1U),
+                           seq_pattern_name(seq_get_pattern()),
+                           (unsigned int)drums_get_bpm());
+            uart2_send_text(msg);
+        } else if (event == APP_EVENT_ENC3_SW) {
+            seq_toggle_rec();
+            (void)snprintf(msg, sizeof msg, "\r\n[SEQ] REC = %s\r\n> ",
+                           seq_is_rec() ? "ON" : "OFF");
+            uart2_send_text(msg);
+        } else if (event == APP_EVENT_ENC1_TURN) {
+            adjust_bpm(pending_enc_delta);
+        } else if (event == APP_EVENT_ENC2_TURN) {
+            adjust_seq_pattern(pending_enc_delta);
+        } else if (event == APP_EVENT_ENC3_TURN) {
+            adjust_seq_step(pending_enc_delta);
         }
         break;
 
@@ -564,6 +651,34 @@ static void cycle_drum_kit(void)
     uart2_send_text(msg);
 }
 
+static void adjust_seq_pattern(int16_t delta)
+{
+    int32_t count = (int32_t)SEQ_PATTERN_COUNT;
+    int32_t next  = ((int32_t)seq_get_pattern() + (int32_t)delta) % count;
+    char msg[64];
+
+    if (next < 0) {
+        next += count;
+    }
+    (void)seq_set_pattern((uint8_t)next);
+    (void)snprintf(msg, sizeof msg, "\r\n[SEQ ENC2] Patron %ld/8 (%s)\r\n> ",
+                   (long)(next + 1), seq_pattern_name((uint8_t)next));
+    uart2_send_text(msg);
+}
+
+static void adjust_seq_step(int16_t delta)
+{
+    char note_str[8];
+    char msg[64];
+
+    seq_move_edit_step(delta);
+    seq_format_note(seq_get_step_note(seq_get_pattern(), seq_get_edit_step()),
+                    note_str, sizeof note_str);
+    (void)snprintf(msg, sizeof msg, "\r\n[SEQ ENC3] Paso %02u/16 = %s\r\n> ",
+                   (unsigned int)(seq_get_edit_step() + 1U), note_str);
+    uart2_send_text(msg);
+}
+
 /*
  * Dibuja el framebuffer cada 80 ms (~12.5 FPS) y envía 1 página (128 B ≈ 3 ms) cada 10 ms.
  * Así los botones (cada 5 ms) y el audio I2S (DMA prioridad 1) nunca sufren bloqueos.
@@ -589,6 +704,20 @@ static void oled_refresh_update(void)
                               drums_pattern_name(drums_get_pattern()),
                               drums_get_current_step(),
                               drums_get_last_pad_name());
+        } else if (app_current_state == APP_STATE_SEQ) {
+            char note_str[8];
+            uint8_t pat = seq_get_pattern();
+            uint8_t edit_step = seq_get_edit_step();
+            seq_format_note(seq_get_step_note(pat, edit_step), note_str, sizeof note_str);
+            oled_render_seq(drums_get_bpm(),
+                            seq_is_playing(),
+                            seq_is_rec(),
+                            pat,
+                            seq_pattern_name(pat),
+                            edit_step,
+                            seq_get_play_step(),
+                            seq_get_pattern_mask(pat),
+                            note_str);
         } else {
             uint8_t page = (app_current_state == APP_STATE_SYNTH_ENV) ? 2U : 1U;
             oled_render_synth(page,

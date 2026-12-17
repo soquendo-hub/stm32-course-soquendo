@@ -59,7 +59,7 @@ Archivo vivo para mantener el contexto, decisiones técnicas y registro paso a p
 - [x] **Etapa 5 — Pantalla OLED SH1106 (`I2C1`):** Driver `Core/common/i2c.h/.c` (400 kHz, `PB8`/`PB9` AF4 Open-Drain, prioridad NVIC 4) y `Core/common/oled.h/.c` (SH1106 128×64, offset columna = 2, fuente 5×7 en Flash, autodetect `0x3C`/`0x3D`, refresco incremental 1 página/10 ms ≈ 12 FPS en `app_loop()`). Integrado en `app.c` e `info`. Compila limpio (`RAM: 9.60 %`, `FLASH: 16.71 %`).
 - [x] **Etapa 6 — Integración final de la FSM `SYNTH`:** Todos los módulos (`system`, `heartbeat`, `audio`, `synth`, `controls`, `i2c`, `oled`, `cmd_parser`, `commands`) integrados y verificados funcionando en hardware bajo la FSM `APP_STATE_SYNTH_TIMBRE` ↔ `APP_STATE_SYNTH_ENV`.
 - [x] **Fase 2 — Modo `DRUMS` (Caja de ritmos):** Módulo `Core/common/drums.h/.c` implementado con 8 pads sintetizados en tiempo real (Kick, Snare, CHH, OHH con *choke*, Tom1, Tom2, Clap multi-ráfaga, Crash), ruido blanco Xorshift32, 3 kits (`ELEC`, `ACOU`, `LOFI` 8-bit), 4 ritmos de 16 semicorcheas (`ROCK`, `HOUSE`, `FUNK`, `DEMBOW`), reloj de BPM exacto en muestras (`661500 / BPM`), mezcla simultánea `SYNTH + DRUMS` en `audio.c`, vista `oled_render_drums()`, estado `APP_STATE_DRUMS` en la FSM y comando UART `drums`. Compila limpio (`RAM: 10.72 %`, `FLASH: 18.25 %`).
-- [ ] **Opcional (si alcanza el tiempo):** Implementar modo `SEQ` (secuenciador de 8 patrones) y guía de repaso para sustentación.
+- [x] **Modo `SEQ` (Secuenciador Groovebox — rama `feature/sequencer`):** Módulo `Core/common/seq.h/.c` implementado (8 patrones × 16 pasos, 4 precargados `SYNTHW`/`ACID`/`ARP`/`GROOVE` + 4 vacíos `USER5..USER8`, gate del 65 %, REC con auto-avance y borrado al repetir nota, sincronización al sample exacto con `DRUMS` en BPM y paso, grilla visual de 16 cuadritos en `oled_render_seq()`, estado `APP_STATE_SEQ` en la FSM `SYNTH → DRUMS → SEQ → SYNTH` y comando UART `seq`). Compila limpio (`RAM: 10.84 %`, `FLASH: 19.43 %`).
 
 ---
 
@@ -123,7 +123,14 @@ Archivo vivo para mantener el contexto, decisiones técnicas y registro paso a p
     * `Core/app_synth/app.c`: FSM ampliada a 3 estados (`APP_STATE_SYNTH_TIMBRE`, `APP_STATE_SYNTH_ENV`, `APP_STATE_DRUMS`). Pulsador **Enc 1** cambia `SYNTH ↔ DRUMS` (liberando teclas sostenidas al salir de `SYNTH` para cero notas pegadas); en `DRUMS`: botones 1–8 disparan pads, botones 9–12 eligen y arrancan los 4 ritmos, Enc 1 gira BPM (60–180), Enc 2 gira Volumen y SW hace Play/Stop, Enc 3 gira Pitch (60–160 %) y SW cicla Kit.
     * `Core/common/cmd_parser.h/.c` y `commands.c`: comando `drums` completo (`status`, `play`, `stop`, `pad`, `pat`, `bpm`, `vol`, `pitch`, `kit`).
     * Compilado `build/Debug/Proyecto.elf` (`RAM: 14056 B / 10.72 %`, `FLASH: 95684 B / 18.25 %`).
-* **Próximo paso (a elegir según tiempo disponible):**
-  * Flashear y probar el modo `DRUMS` (y tocar `SYNTH` encima de un ritmo automático!).
-  * Cablear/probar el **Encoder 3** (`PA8`/`PA9`, `SW=PA10`, ya programado).
-  * Implementar **Modo `SEQ`** (secuenciador de 8 patrones) o armar la **guía de sustentación** final.
+### Sesión 3 — 2026-12-17 (Post-sustentación — Rama `feature/sequencer`)
+* **Respaldo de entrega:** Se congeló la versión sustentada en la rama `week-06` con el tag **`v1.0-sustentacion`** y se creó la rama **`feature/sequencer`** para experimentar y pulir el proyecto sin modificar la entrega.
+* **Modo `SEQ` (Opción C — Groovebox) implementado y compilado (0 errores, 0 advertencias):**
+  * `Core/common/seq.h` y `seq.c`: 8 patrones × 16 semicorcheas (bancos 1–4 precargados: `SYNTHW`, `ACID`, `ARP`, `GROOVE`; bancos 5–8 vacíos: `USER5..USER8`), gate musical del 65 % del paso, grabación con auto-avance (tocar la misma nota en el paso la borra a `---`) y reloj a 44.1 kHz sincronizado al sample exacto con `DRUMS` (comparten BPM y fase de paso).
+  * `Core/common/audio.c`: ejecuta `seq_process_block()` antes de `synth_render()` y `drums_mix_add()`.
+  * `Core/common/oled.h/.c`: vista `oled_render_seq()` con grilla gráfica de 16 pasos (cuadro lleno = nota, cursor superior = reproducción en vivo, marcador inferior = paso en edición).
+  * `Core/app_synth/app.c`: FSM de 4 estados (`SYNTH_TIMBRE` ↔ `SYNTH_ENV` → `DRUMS` → `SEQ` → `SYNTH_TIMBRE` con `SW` de Enc 1).
+  * `Core/common/cmd_parser.h/.c` y `commands.c`: comando `seq` (`status`, `play`, `stop`, `rec`, `pat <1..8>`, `clear`, `dump`, `step <1..16> <midi|rest>`).
+  * Compilado `build/Debug/Proyecto.elf` (`RAM: 14208 B / 10.84 %`, `FLASH: 101852 B / 19.43 %`).
+* **Próximo paso:**
+  * Flashear y jugar con `SYNTH + DRUMS + SEQ` juntos, e ir puliendo lo que Steven quiera ajustar.

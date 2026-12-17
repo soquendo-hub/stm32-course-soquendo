@@ -66,6 +66,8 @@ drum_kit_t  drums_get_kit(void);
 bool        drums_is_playing(void);
 uint8_t     drums_get_pattern(void);
 uint8_t     drums_get_current_step(void);
+void        drums_get_clock_phase(uint8_t *step_out, uint32_t *sample_cnt_out);
+void        drums_sync_start(uint8_t step, uint32_t sample_cnt);
 const char *drums_kit_name(drum_kit_t kit);
 const char *drums_pattern_name(uint8_t pattern_idx);
 const char *drums_pad_name(drum_pad_t pad);

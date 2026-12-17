@@ -14,6 +14,7 @@
 #include "stm32f4xx_hal.h"
 #include "audio.h"
 #include "drums.h"
+#include "seq.h"
 
 #define DRUMS_LUT_SIZE       256U
 #define DRUMS_TWO_PI         6.28318530718f
@@ -153,26 +154,51 @@ void drums_trigger(drum_pad_t pad)
 
 void drums_select_pattern(uint8_t pattern_idx, bool auto_play)
 {
+    uint8_t  sync_step = 0U;
+    uint32_t sync_cnt  = 0U;
+    bool     seq_running = seq_is_playing();
+
     if (pattern_idx >= DRUMS_PATTERN_COUNT) {
         return;
+    }
+    if (auto_play && seq_running) {
+        seq_get_clock_phase(&sync_step, &sync_cnt);
     }
 
     __disable_irq();
     drum_pattern_idx = pattern_idx;
     if (auto_play) {
-        drum_current_step = 0U;
-        step_sample_cnt   = 0U;
-        drum_playing      = true;
+        if (seq_running) {
+            drum_current_step = (uint8_t)(sync_step % DRUMS_STEPS);
+            step_sample_cnt   = (sync_cnt < samples_per_step) ? sync_cnt : 0U;
+        } else {
+            drum_current_step = 0U;
+            step_sample_cnt   = 0U;
+        }
+        drum_playing = true;
     }
     __enable_irq();
 }
 
 void drums_set_playing(bool playing)
 {
+    uint8_t  sync_step = 0U;
+    uint32_t sync_cnt  = 0U;
+    bool     seq_running = seq_is_playing();
+
+    if (playing && seq_running) {
+        seq_get_clock_phase(&sync_step, &sync_cnt);
+    }
+
     __disable_irq();
     if (playing && !drum_playing) {
-        drum_current_step = 0U;
-        step_sample_cnt   = 0U;
+        if (seq_running) {
+            drum_current_step = (uint8_t)(sync_step % DRUMS_STEPS);
+            step_sample_cnt   = (sync_cnt < samples_per_step) ? sync_cnt : 0U;
+        } else {
+            drum_current_step = 0U;
+            step_sample_cnt   = 0U;
+        }
     }
     drum_playing = playing;
     __enable_irq();
@@ -305,6 +331,7 @@ bool drums_set_bpm(uint16_t bpm)
     }
     drum_bpm = bpm;
     drums_update_tempo();
+    seq_update_bpm(bpm);
     return true;
 }
 
@@ -340,6 +367,27 @@ drum_kit_t drums_get_kit(void)          { return drum_kit; }
 bool       drums_is_playing(void)       { return drum_playing; }
 uint8_t    drums_get_pattern(void)      { return drum_pattern_idx; }
 uint8_t    drums_get_current_step(void) { return drum_current_step; }
+
+void drums_get_clock_phase(uint8_t *step_out, uint32_t *sample_cnt_out)
+{
+    __disable_irq();
+    if (step_out != NULL) {
+        *step_out = drum_current_step;
+    }
+    if (sample_cnt_out != NULL) {
+        *sample_cnt_out = step_sample_cnt;
+    }
+    __enable_irq();
+}
+
+void drums_sync_start(uint8_t step, uint32_t sample_cnt)
+{
+    __disable_irq();
+    drum_current_step = (uint8_t)(step % DRUMS_STEPS);
+    step_sample_cnt   = (sample_cnt < samples_per_step) ? sample_cnt : 0U;
+    drum_playing      = true;
+    __enable_irq();
+}
 
 const char *drums_kit_name(drum_kit_t kit)
 {

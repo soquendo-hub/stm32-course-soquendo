@@ -380,6 +380,63 @@ void oled_render_drums(uint16_t bpm, bool playing,
     oled_mark_dirty();
 }
 
+void oled_render_seq(uint16_t bpm, bool playing, bool rec,
+                     uint8_t pat_idx, const char *pat_name,
+                     uint8_t edit_step, uint8_t play_step,
+                     uint16_t step_mask, const char *edit_note_str)
+{
+    char buf[24];
+
+    oled_clear();
+
+    /* 1. Barra superior (0..13 px): [SEQ] 120BPM PLY REC */
+    (void)snprintf(buf, sizeof buf, "[SEQ] %3u %s %s",
+                   (unsigned int)bpm,
+                   playing ? "PLY" : "STP",
+                   rec ? "REC" : "   ");
+    oled_draw_text(2U, 3U, buf);
+    oled_draw_hline(0U, 13U, OLED_WIDTH);
+
+    /* 2. Info Patrón (izq) y Paso seleccionado (der) */
+    (void)snprintf(buf, sizeof buf, "PAT:%u/8", (unsigned int)(pat_idx + 1U));
+    oled_draw_text(2U, 16U, buf);
+    oled_draw_text(2U, 25U, (pat_name != NULL) ? pat_name : "---");
+
+    oled_draw_vline(63U, 14U, 20U);
+
+    (void)snprintf(buf, sizeof buf, "STP:%02u/16", (unsigned int)(edit_step + 1U));
+    oled_draw_text(66U, 16U, buf);
+    (void)snprintf(buf, sizeof buf, "NOT:%s", (edit_note_str != NULL) ? edit_note_str : "---");
+    oled_draw_text(66U, 25U, buf);
+
+    /* 3. Grilla visual de 16 pasos (16 x 8 px = 128 px exactos) */
+    for (uint8_t s = 0U; s < 16U; s++) {
+        uint8_t x = (uint8_t)(s * 8U);
+        bool has_note = ((step_mask & (uint16_t)(1U << s)) != 0U);
+
+        /* Cursor superior de reproducción corriendo en vivo */
+        if (playing && (s == play_step)) {
+            oled_fill_rect(x, 36U, 7U, 2U, true);
+        }
+
+        /* Caja del paso: rellena si tiene nota, solo borde si es silencio */
+        oled_draw_rect(x, 39U, 7U, 11U);
+        if (has_note) {
+            oled_fill_rect((uint8_t)(x + 2U), 41U, 3U, 7U, true);
+        }
+
+        /* Marcador inferior del paso seleccionado para editar (Enc 3) */
+        if (s == edit_step) {
+            oled_fill_rect(x, 52U, 7U, 2U, true);
+        }
+    }
+
+    /* 4. Franja de ayuda inferior */
+    oled_draw_text(2U, 56U, rec ? "REC:ON  KEY=GRAB/BORR" : "REC:OFF E3SW=REC");
+
+    oled_mark_dirty();
+}
+
 /* ---- Funciones privadas I2C / SH1106 ---- */
 
 static bool oled_send_cmds(const uint8_t *cmds, uint16_t len)

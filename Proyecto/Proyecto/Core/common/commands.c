@@ -11,6 +11,7 @@
 #include "audio.h"
 #include "synth.h"
 #include "drums.h"
+#include "seq.h"
 #include "controls.h"
 #include "oled.h"
 
@@ -21,6 +22,7 @@ static void cmd_blinky(const cmd_t *cmd, char *reply, size_t size);
 static void cmd_tone(const cmd_t *cmd, char *reply, size_t size);
 static void cmd_synth(const cmd_t *cmd, char *reply, size_t size);
 static void cmd_drums(const cmd_t *cmd, char *reply, size_t size);
+static void cmd_seq(const cmd_t *cmd, char *reply, size_t size);
 static bool parse_long(const char *text, long *value);
 
 void commands_execute(const cmd_t *cmd, char *reply, size_t reply_size)
@@ -49,6 +51,7 @@ void commands_execute(const cmd_t *cmd, char *reply, size_t reply_size)
                        "  %-28s %s\r\n"
                        "  %-28s %s\r\n"
                        "  %-28s %s\r\n"
+                       "  %-28s %s\r\n"
                        "  %-28s %s",
                        "help",                       "Muestra esta ayuda.",
                        "info",                       "Relojes, uptime, blinky, DMA I2S y OLED.",
@@ -61,7 +64,8 @@ void commands_execute(const cmd_t *cmd, char *reply, size_t reply_size)
                        "synth oct|cutoff|res|attack|release", "Ajusta parametros del synth.",
                        "drums status|play|stop",     "Estado o Play/Stop de la bateria.",
                        "drums pad <0..7>|pat <0..3>", "Dispara pad o selecciona ritmo.",
-                       "drums bpm|vol|pitch|kit",    "Ajusta BPM, volumen, pitch o kit.");
+                       "drums bpm|vol|pitch|kit",    "Ajusta BPM, volumen, pitch o kit.",
+                       "seq status|play|stop|rec",   "Secuenciador: pat <1..8>, clear, dump.");
         break;
 
     case CMD_INFO:
@@ -89,6 +93,10 @@ void commands_execute(const cmd_t *cmd, char *reply, size_t reply_size)
 
     case CMD_DRUMS:
         cmd_drums(cmd, reply, reply_size);
+        break;
+
+    case CMD_SEQ:
+        cmd_seq(cmd, reply, reply_size);
         break;
 
     case CMD_INPUTS:
@@ -425,4 +433,113 @@ static void cmd_drums(const cmd_t *cmd, char *reply, size_t size)
     }
 
     (void)snprintf(reply, size, "error: subcomando drums desconocido '%s'", cmd->argv[0]);
+}
+
+static void cmd_seq(const cmd_t *cmd, char *reply, size_t size)
+{
+    long val;
+
+    if (cmd->argc < 1U) {
+        (void)snprintf(reply, size, "uso: seq <status|play|stop|rec|pat <1..8>|clear|dump|step <1..16> <midi|rest>>");
+        return;
+    }
+
+    audio_set_test_tone(0U);
+
+    if (strcmp(cmd->argv[0], "status") == 0) {
+        char note_str[8];
+        uint8_t pat = seq_get_pattern();
+        seq_format_note(seq_get_step_note(pat, seq_get_edit_step()), note_str, sizeof note_str);
+        (void)snprintf(reply, size,
+                       "SEQ | %s | REC=%s | BPM=%u | pat=%u/8 (%s) | play=%u/16 | edit=%u/16 (%s)",
+                       seq_is_playing() ? "PLAY" : "STOP",
+                       seq_is_rec() ? "ON" : "OFF",
+                       (unsigned int)drums_get_bpm(),
+                       (unsigned int)(pat + 1U),
+                       seq_pattern_name(pat),
+                       (unsigned int)(seq_get_play_step() + 1U),
+                       (unsigned int)(seq_get_edit_step() + 1U),
+                       note_str);
+        return;
+    }
+
+    if (strcmp(cmd->argv[0], "play") == 0) {
+        seq_set_playing(true);
+        (void)snprintf(reply, size, "ok: seq PLAY (P%u %s @ %u BPM)",
+                       (unsigned int)(seq_get_pattern() + 1U),
+                       seq_pattern_name(seq_get_pattern()),
+                       (unsigned int)drums_get_bpm());
+        return;
+    }
+
+    if (strcmp(cmd->argv[0], "stop") == 0) {
+        seq_set_playing(false);
+        (void)snprintf(reply, size, "ok: seq STOP");
+        return;
+    }
+
+    if (strcmp(cmd->argv[0], "rec") == 0) {
+        seq_toggle_rec();
+        (void)snprintf(reply, size, "ok: seq REC = %s", seq_is_rec() ? "ON" : "OFF");
+        return;
+    }
+
+    if (strcmp(cmd->argv[0], "clear") == 0) {
+        seq_clear_pattern(seq_get_pattern());
+        (void)snprintf(reply, size, "ok: patron %u borrado",
+                       (unsigned int)(seq_get_pattern() + 1U));
+        return;
+    }
+
+    if (strcmp(cmd->argv[0], "dump") == 0) {
+        uint8_t pat = seq_get_pattern();
+        size_t used = 0U;
+        int w = snprintf(reply, size, "P%u (%s):", (unsigned int)(pat + 1U), seq_pattern_name(pat));
+        if (w > 0) {
+            used = (size_t)w;
+        }
+        for (uint8_t s = 0U; (s < SEQ_STEPS) && (used < size); s++) {
+            char note_str[8];
+            seq_format_note(seq_get_step_note(pat, s), note_str, sizeof note_str);
+            w = snprintf(&reply[used], size - used, " %s", note_str);
+            if ((w < 0) || ((size_t)w >= (size - used))) {
+                break;
+            }
+            used += (size_t)w;
+        }
+        return;
+    }
+
+    if ((strcmp(cmd->argv[0], "pat") == 0) && (cmd->argc == 2U)) {
+        if (!parse_long(cmd->argv[1], &val) || (val < 1L) || (val > (long)SEQ_PATTERN_COUNT)) {
+            (void)snprintf(reply, size, "error: pat acepta 1..%u", SEQ_PATTERN_COUNT);
+        } else {
+            (void)seq_set_pattern((uint8_t)(val - 1L));
+            (void)snprintf(reply, size, "ok: seq pat = %ld (%s)",
+                           val, seq_pattern_name((uint8_t)(val - 1L)));
+        }
+        return;
+    }
+
+    if ((strcmp(cmd->argv[0], "step") == 0) && (cmd->argc == 3U)) {
+        long step_num;
+        if (!parse_long(cmd->argv[1], &step_num) || (step_num < 1L) || (step_num > (long)SEQ_STEPS)) {
+            (void)snprintf(reply, size, "error: paso acepta 1..%u", SEQ_STEPS);
+            return;
+        }
+        if (strcmp(cmd->argv[2], "rest") == 0) {
+            (void)seq_set_step_note(seq_get_pattern(), (uint8_t)(step_num - 1L), SEQ_NOTE_REST);
+            (void)snprintf(reply, size, "ok: paso %ld = ---", step_num);
+        } else if (!parse_long(cmd->argv[2], &val) || (val < 0L) || (val > 127L)) {
+            (void)snprintf(reply, size, "error: nota MIDI debe ser 0..127 o 'rest'");
+        } else {
+            char note_str[8];
+            (void)seq_set_step_note(seq_get_pattern(), (uint8_t)(step_num - 1L), (uint8_t)val);
+            seq_format_note((uint8_t)val, note_str, sizeof note_str);
+            (void)snprintf(reply, size, "ok: paso %ld = %s (MIDI %ld)", step_num, note_str, val);
+        }
+        return;
+    }
+
+    (void)snprintf(reply, size, "error: subcomando seq desconocido '%s'", cmd->argv[0]);
 }
